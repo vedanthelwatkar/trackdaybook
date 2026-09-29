@@ -588,7 +588,22 @@ describe('deleting today’s entries', () => {
     await deleteExpense('a', SEP30())
     await deleteExpense('nope', SEP30())
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(uploads)
-    expect(sheets()[EXP]![1]!.slice(0, 11)).toEqual(['30/09/2026', 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]'])
+    expect(sheets()[EXP]!).toEqual([EXPENSE_HEADERS]) // last entry gone → the day's row is gone too
+  })
+
+  it('deleting a day’s last entry removes its row and moves later days up', async () => {
+    await addExpense({ id: 'x', amount: 50, category: 'Food', payment: 'Cash', item: 'Tea' }, new Date(2026, 8, 29, 9))
+    await addExpense({ id: 'y', amount: 80, category: 'Food', payment: 'Cash', item: 'Lunch' }, SEP30())
+    const s = await deleteExpense('x', new Date(2026, 8, 29, 20))
+    expect(sheets()[EXP]!.map((r) => r[0])).toEqual(['Date', '30/09/2026'])
+    expect(s).toMatchObject({ todayTotal: 0, monthTotal: 80 })
+    expect((await loadExpenses(SEP30())).entries.map((e) => e.id)).toEqual(['y'])
+  })
+
+  it('keeps the row when amounts typed straight into Excel would otherwise be lost', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 50, 0, 0, 0, 0, 0, 0, 0, 50, JSON.stringify([{ id: 'a', item: 'Tea', amount: 20, category: 'Food', time: '09:00' }])]] })
+    await deleteExpense('a', SEP30())
+    expect(sheets()[EXP]![1]!.slice(0, 11)).toEqual(['30/09/2026', 30, 0, 0, 0, 0, 0, 0, 0, 30, '[]'])
   })
 
   it('a deleted autopay stays deleted: it is not added back on the next load', async () => {
@@ -614,5 +629,12 @@ describe('deleting today’s entries', () => {
     expect(sheets()[STU]![1]!.slice(0, 2)).toEqual(['30/09/2026', 30])
     expect(s).toMatchObject({ todayMinutes: 30, monthMinutes: 30 })
     expect(s.sessions.map((x) => x.topic)).toEqual(['DSA'])
+  })
+
+  it('removes the study row once its last session is deleted', async () => {
+    await addSession({ id: 's1', topic: 'React', duration: 45 }, SEP30(9))
+    const s = await deleteSession('s1', SEP30(11))
+    expect(sheets()[STU]!).toEqual([STUDY_HEADERS])
+    expect(s).toMatchObject({ todayMinutes: 0, monthMinutes: 0, sessions: [] })
   })
 })

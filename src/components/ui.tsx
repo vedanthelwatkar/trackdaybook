@@ -53,26 +53,62 @@ export function TodayHeading({ date, children }: { date: string; children: React
 }
 
 /** "This month ……… ₹4,050": the running total for the current month's sheet. */
-export function MonthTotal({ testId, children }: { testId: string; children: ReactNode }) {
+export function MonthTotal({ testId, status, children }: { testId: string; status: FigureStatus; children: ReactNode }) {
   return (
     <div className="mt-3 flex items-baseline justify-between border-y border-line py-3 text-sm">
       <span className="text-muted">This month</span>
-      <span className="font-medium tabular" data-testid={testId}>
-        {children}
+      <span className="font-medium tabular" data-testid={testId} aria-busy={status === 'loading'}>
+        <Figure status={status}>{children}</Figure>
       </span>
     </div>
   )
 }
 
-export function BigFigure({ label, children, loading }: { label: string; children: ReactNode; loading: boolean }) {
+/** Whether a number has come back from Excel yet. Until it has, never show a made-up ₹0. */
+export type FigureStatus = 'loading' | 'unavailable' | 'ready'
+
+function Figure({ status, children }: { status: FigureStatus; children: ReactNode }) {
+  if (status === 'ready') return children
+  if (status === 'unavailable') return <span aria-label="Not available">–</span>
+  return (
+    <>
+      <Skeleton className="inline-block h-[0.8em] w-[3.2em] align-[-0.05em]" />
+      <span className="sr-only">Loading</span>
+    </>
+  )
+}
+
+/** A soft placeholder shape shown while Excel data loads. */
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <span aria-hidden className={`animate-pulse rounded-[0.2em] bg-line motion-reduce:animate-none ${className}`} />
+}
+
+/** Placeholder rows for Today's activity/sessions while loading. */
+export function SkeletonRows() {
+  return (
+    <ul aria-hidden>
+      {[0, 1].map((i) => (
+        <li key={i} className="flex items-center justify-between gap-4 border-b border-line py-4 last:border-b-0">
+          <div className="flex-1 space-y-2">
+            <Skeleton className="block h-3.5 w-2/5" />
+            <Skeleton className="block h-3 w-1/4" />
+          </div>
+          <Skeleton className="block h-5 w-14" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function BigFigure({ label, children, status }: { label: string; children: ReactNode; status: FigureStatus }) {
   return (
     <div data-testid="today-total">
       <p
-        className={`font-serif text-[clamp(3.25rem,16vw,5.75rem)] leading-[0.95] tracking-[-0.035em] tabular transition-opacity duration-300 ${loading ? 'opacity-30' : ''}`}
+        className="font-serif text-[clamp(3.25rem,16vw,5.75rem)] leading-[0.95] tracking-[-0.035em] tabular"
         aria-live="polite"
-        aria-busy={loading}
+        aria-busy={status === 'loading'}
       >
-        {children}
+        <Figure status={status}>{children}</Figure>
       </p>
       <p className="mt-1.5 text-[15px] text-muted">{label}</p>
     </div>

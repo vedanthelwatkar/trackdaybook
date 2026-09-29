@@ -182,7 +182,7 @@ export function writeEntry(book: Book, date: Date, entry: ExpenseEntry & { id: s
  * and drops it from Details. A deleted autopay leaves `{ id, removed: true }` behind so the
  * daily catch-up doesn't add it again. Deleting something already gone changes nothing.
  */
-export function removeExpense(existing: Row, id: string): RowPatch | null {
+export function removeExpense(existing: Row, id: string): RowPatch | 'delete-row' | null {
   const details = readJsonArray(existing[DETAILS_COL])
   if (!details.ok) throw invalidJsonError('Details')
   const index = details.items.findIndex((x) => isRecord(x) && x.id === id && x.removed !== true)
@@ -205,6 +205,8 @@ export function removeExpense(existing: Row, id: string): RowPatch | null {
   const rest = [...details.items]
   if (entry.auto === true) rest[index] = { id, removed: true }
   else rest.splice(index, 1)
+  // Nothing left that day (and no amounts typed straight into Excel): drop the whole row.
+  if (rest.length === 0 && categoryValues.every((v) => v === 0)) return 'delete-row'
   patch[DETAILS_COL] = JSON.stringify(rest)
   return patch
 }
@@ -218,6 +220,10 @@ export function deleteExpense(id: string, now = new Date()): Promise<ExpenseSnap
       const found = data && findRow(data, (c) => normaliseDateCell(c) === day)
       const patch = found ? removeExpense(found.row, id) : null
       if (!data || !found || !patch) return { result: snapshot(data, day), changed: false }
+      if (patch === 'delete-row') {
+        book.deleteRow(name, found.rowNumber)
+        return { result: snapshot(book.read(name), day), changed: true }
+      }
       const written = book.writeRow(name, found.rowNumber, patch, found.row)
       return { result: snapshot(withRow(data, found.rowNumber, written), day), changed: true }
     }),

@@ -72,6 +72,27 @@ export class Book {
     return patch.map((v, i) => (v === null ? (existing[i] ?? '') : v))
   }
 
+  /** Removes a whole row, moving the rows below it up by one (like Excel's Delete Row). */
+  deleteRow(name: string, rowNumber: number) {
+    const ws = this.wb.Sheets[name] as WorkSheet
+    const { utils } = this.X
+    if (!ws['!ref']) return
+    const range = utils.decode_range(ws['!ref'])
+    const target = rowNumber - 1
+    if (target < range.s.r || target > range.e.r) return
+    for (let r = target; r <= range.e.r; r++) {
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const below = ws[utils.encode_cell({ r: r + 1, c })] as unknown
+        const addr = utils.encode_cell({ r, c })
+        if (r < range.e.r && below !== undefined) ws[addr] = below
+        else delete ws[addr]
+      }
+    }
+    ws['!rows']?.splice(target, 1) // row heights move with their rows
+    range.e.r = Math.max(range.s.r, range.e.r - 1)
+    ws['!ref'] = utils.encode_range(range)
+  }
+
   toBytes(): ArrayBuffer {
     return this.X.write(this.wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
   }

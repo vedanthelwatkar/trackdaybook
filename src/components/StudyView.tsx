@@ -18,6 +18,8 @@ import {
   FieldLabel,
   LoadError,
   MonthTotal,
+  SkeletonRows,
+  type FigureStatus,
   SectionTitle,
   SubmitButton,
   TodayHeading,
@@ -43,6 +45,7 @@ const PRESETS = ['15m', '30m', '45m', '1h', '1h 30m', '2h']
 
 export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const { data, setData, error: loadError, loading, retry } = useDayData(loadStudy, day, onAuthLost)
+  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
   const [draft, setDraft] = useDraft<Draft>('study', EMPTY)
   const submit = useSubmit('session', onAuthLost)
   const remove = useDelete('session', deleteSession, setData, onAuthLost)
@@ -84,7 +87,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   return (
     <div className="space-y-6">
       <TodayHeading date={dateLabel}>
-        <MonthTotal testId="study-month-total">
+        <MonthTotal status={status} testId="study-month-total">
           <AnimatedNumber value={data?.monthMinutes ?? 0} format={formatDuration} />
         </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
@@ -178,7 +181,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
       </Card>
 
       <section aria-label="Total" className="animate-rise pt-2 [animation-delay:90ms]">
-        <BigFigure label="studied today" loading={loading}>
+        <BigFigure label="studied today" status={status}>
           <AnimatedNumber value={data?.todayMinutes ?? 0} format={formatDuration} />
         </BigFigure>
       </section>
@@ -191,7 +194,9 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
         </SectionTitle>
         {remove.error && <ErrorNote message={remove.error} />}
         {sessions.length === 0 ? (
-          !loading && (
+          status !== 'ready' ? (
+            loading && <SkeletonRows />
+          ) : (
             <EmptyState
               icon={<BookOpenText size={20} aria-hidden />}
               title="Nothing studied yet today."

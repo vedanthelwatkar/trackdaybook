@@ -29,6 +29,8 @@ import {
   FieldLabel,
   LoadError,
   MonthTotal,
+  SkeletonRows,
+  type FigureStatus,
   SectionTitle,
   SubmitButton,
   TodayHeading,
@@ -65,6 +67,7 @@ const PAYMENT_PILL: Record<PaymentMethod, string> = {
 
 export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const { data, setData, error: loadError, loading, retry } = useDayData(loadExpensesWithAutopay, day, onAuthLost)
+  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
   const [draft, setDraft] = useDraft<Draft>('expense', EMPTY)
   const submit = useSubmit('expense', onAuthLost)
   const remove = useDelete('expense', deleteExpense, setData, onAuthLost)
@@ -116,7 +119,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
   return (
     <div className="space-y-6">
       <TodayHeading date={dateLabel}>
-        <MonthTotal testId="month-total">
+        <MonthTotal status={status} testId="month-total">
           <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
         </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
@@ -264,7 +267,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
       </Card>
 
       <section aria-label="Totals" className="animate-rise pt-2 [animation-delay:90ms]">
-        <BigFigure label="spent today" loading={loading}>
+        <BigFigure label="spent today" status={status}>
           <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
         </BigFigure>
       </section>
@@ -275,7 +278,9 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         </SectionTitle>
         {remove.error && <ErrorNote message={remove.error} />}
         {entries.length === 0 ? (
-          !loading && (
+          status !== 'ready' ? (
+            loading && <SkeletonRows />
+          ) : (
             <EmptyState
               icon={<Receipt size={20} aria-hidden />}
               title="No expenses yet today."

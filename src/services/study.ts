@@ -90,7 +90,7 @@ export function addSession(input: NewSession, now = new Date()): Promise<StudySn
 }
 
 /** Removes one of the day's sessions by id and takes its minutes off Total Duration. */
-export function removeSession(existing: Row, id: string): RowPatch | null {
+export function removeSession(existing: Row, id: string): RowPatch | 'delete-row' | null {
   const topics = readJsonArray(existing[2])
   if (!topics.ok) throw invalidJsonError('Topics')
   const index = topics.items.findIndex((x) => isRecord(x) && x.id === id)
@@ -100,7 +100,9 @@ export function removeSession(existing: Row, id: string): RowPatch | null {
   const session = topics.items[index] as Record<string, unknown>
   const minutes = typeof session.duration === 'number' ? session.duration : (readNumber(session.duration as string) ?? 0)
   const rest = topics.items.filter((_, i) => i !== index)
-  return [null, Math.max(0, total - minutes), JSON.stringify(rest)]
+  const left = Math.max(0, total - minutes)
+  if (rest.length === 0 && left === 0) return 'delete-row' // nothing left that day
+  return [null, left, JSON.stringify(rest)]
 }
 
 export function deleteSession(id: string, now = new Date()): Promise<StudySnapshot> {
@@ -112,6 +114,10 @@ export function deleteSession(id: string, now = new Date()): Promise<StudySnapsh
       const found = data && findRow(data, (c) => normaliseDateCell(c) === day)
       const patch = found ? removeSession(found.row, id) : null
       if (!data || !found || !patch) return { result: snapshot(data, day), changed: false }
+      if (patch === 'delete-row') {
+        book.deleteRow(name, found.rowNumber)
+        return { result: snapshot(book.read(name), day), changed: true }
+      }
       const written = book.writeRow(name, found.rowNumber, patch, found.row)
       return { result: snapshot(withRow(data, found.rowNumber, written), day), changed: true }
     }),
