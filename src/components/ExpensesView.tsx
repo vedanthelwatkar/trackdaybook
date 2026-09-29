@@ -111,9 +111,6 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
   return (
     <div className="space-y-6">
       <TodayHeading date={dateLabel}>
-        <BigFigure label="spent today" loading={loading}>
-          <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
-        </BigFigure>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.detailsInvalid && (
           <ErrorNote message="Today's Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
@@ -258,12 +255,17 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         </form>
       </Card>
 
-      <div className="animate-rise flex items-baseline justify-between border-y border-line py-3 text-sm [animation-delay:90ms]">
-        <span className="text-muted">This month</span>
-        <span className="font-medium tabular" data-testid="month-total">
-          <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
-        </span>
-      </div>
+      <section aria-label="Totals" className="animate-rise pt-2 [animation-delay:90ms]">
+        <BigFigure label="spent today" loading={loading}>
+          <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
+        </BigFigure>
+        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-3 text-sm">
+          <span className="text-muted">This month</span>
+          <span className="font-medium tabular" data-testid="month-total">
+            <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
+          </span>
+        </div>
+      </section>
 
       <section aria-labelledby="expense-activity" className="animate-rise [animation-delay:120ms]">
         <SectionTitle aside={entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : undefined}>

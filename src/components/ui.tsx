@@ -54,7 +54,7 @@ export function TodayHeading({ date, children }: { date: string; children: React
 
 export function BigFigure({ label, children, loading }: { label: string; children: ReactNode; loading: boolean }) {
   return (
-    <div className="mt-3" data-testid="today-total">
+    <div data-testid="today-total">
       <p
         className={`font-serif text-[clamp(3.25rem,16vw,5.75rem)] leading-[0.95] tracking-[-0.035em] tabular transition-opacity duration-300 ${loading ? 'opacity-30' : ''}`}
         aria-live="polite"
