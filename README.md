@@ -88,6 +88,10 @@ One sheet pair per month, created automatically the first time you save in that 
 
 `payment` is one of `Mastercard Credit Card`, `RuPay Credit Card`, `UPI`, `Cash`. `upiApp` (BHIM, GPay, MobiKwik, Amazon Pay, Navi, Paytm) is only present for UPI. Entries saved before payment methods existed simply have no `payment`.
 
+**Daily autopay.** `src/services/autopay.ts` lists fixed daily payments (currently Jar: ₹70 a day to Savings via UPI · GPay, from 01/10/2026). Whenever the Expenses tab loads, any day since `firstDay` that doesn't have the entry yet gets it, including days the app wasn't opened, in one upload. Each has the id `autopay:<key>:<dd/mm/yyyy>` and `"auto": true`, so it's never added twice (even from two devices), and a day that already has a matching entry typed by hand is skipped. Edit that list to change the amount or stop it.
+
+**Deleting.** Each of today's entries has a bin button (tap it, then tap **Delete** to confirm). Deleting takes the amount off its category and `Total` (or the minutes off `Total Duration`) and removes the entry from the JSON, using the same If-Match protection as saving. A deleted autopay leaves `{ "id": "autopay:…", "removed": true }` in `Details` so it isn't added back.
+
 **Study:** one row per day.
 
 | Date       | Total Duration | Topics |

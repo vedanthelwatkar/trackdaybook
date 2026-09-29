@@ -12,6 +12,8 @@ async function start() {
   // The mock branch is statically removed from production builds.
   if (import.meta.env.DEV && import.meta.env.VITE_MOCK_GRAPH === 'true') {
     const { createMockAuth } = await import('./dev/mockAuth')
+    const { setAutopays } = await import('./services/autopay')
+    setAutopays([]) // keeps the fake workbook exactly as seeded
     auth = createMockAuth()
   } else {
     configError = readConfigError()

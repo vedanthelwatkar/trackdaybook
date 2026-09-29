@@ -142,6 +142,42 @@ test.describe('expenses', () => {
   })
 })
 
+test.describe('delete', () => {
+  test('deleting an expense takes two taps and updates Excel and totals', async ({ page }) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await addExpense(page, '405', 'Food', 'Coffee')
+    await addExpense(page, '120', 'Food', 'Lunch')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹525')
+
+    await page.locator('body').click({ position: { x: 5, y: 5 } })
+    await p.getByRole('button', { name: 'Delete Lunch ₹120' }).click()
+    await expect(p.getByRole('listitem')).toHaveCount(2) // first tap only asks
+    await p.getByRole('button', { name: 'Confirm delete Lunch ₹120' }).click()
+    await expect(p.getByRole('listitem')).toHaveCount(1)
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹405')
+    await expect(monthTotal(page)).toHaveText('₹405')
+
+    const row = (await readSheets(page))[EXP(new Date())]![1]!
+    expect(row[1]).toBe(405)
+    expect(JSON.parse(String(row[10])).map((d: { item: string }) => d.item)).toEqual(['Coffee'])
+  })
+
+  test('deleting a study session', async ({ page }) => {
+    await start(page)
+    await openTab(page, 'Study')
+    await addSession(page, 'React', '45m')
+    await addSession(page, 'DSA', '30m')
+    await page.locator('body').click({ position: { x: 5, y: 5 } })
+    const p = panel(page, 'study')
+    await p.getByRole('button', { name: 'Delete React 45m' }).click()
+    await p.getByRole('button', { name: 'Confirm delete React 45m' }).click()
+    await expect(p.getByRole('listitem')).toHaveCount(1)
+    await expect(todayTotal(page, 'study')).toHaveText('30m')
+    expect((await readSheets(page))[STU(new Date())]![1]!.slice(0, 2)).toEqual([expect.any(String), 30])
+  })
+})
+
 test.describe('dark mode', () => {
   test('toggle switches the whole app and is remembered after reload', async ({ page }) => {
     await start(page)

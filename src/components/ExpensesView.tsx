@@ -2,14 +2,16 @@ import { useEffect, useRef, type FormEvent } from 'react'
 import { CaretDown, Receipt } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
+import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
 import { useSubmit } from '../hooks/useSubmit'
 import { formatAmountInput, formatINR, parseAmount } from '../lib/money'
+import { loadExpensesWithAutopay } from '../services/autopay'
 import { describeError } from '../services/graphClient'
 import {
   addExpense,
   CATEGORIES,
-  loadExpenses,
+  deleteExpense,
   PAYMENT_METHODS,
   paymentLabel,
   UPI_APPS,
@@ -21,6 +23,7 @@ import {
   AnimatedNumber,
   BigFigure,
   Card,
+  DeleteButton,
   EmptyState,
   ErrorNote,
   FieldLabel,
@@ -61,9 +64,10 @@ const PAYMENT_PILL: Record<PaymentMethod, string> = {
 }
 
 export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) {
-  const { data, setData, error: loadError, loading, retry } = useDayData(loadExpenses, day, onAuthLost)
+  const { data, setData, error: loadError, loading, retry } = useDayData(loadExpensesWithAutopay, day, onAuthLost)
   const [draft, setDraft] = useDraft<Draft>('expense', EMPTY)
   const submit = useSubmit('expense', onAuthLost)
+  const remove = useDelete('expense', deleteExpense, setData, onAuthLost)
   const amountRef = useRef<HTMLInputElement>(null)
   const itemRef = useRef<HTMLInputElement>(null)
 
@@ -269,6 +273,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         <SectionTitle aside={entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : undefined}>
           <span id="expense-activity">Today’s activity</span>
         </SectionTitle>
+        {remove.error && <ErrorNote message={remove.error} />}
         {entries.length === 0 ? (
           !loading && (
             <EmptyState
@@ -295,10 +300,13 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
                         <span className="size-0.5 shrink-0 rounded-full bg-faint" aria-hidden />
                       </>
                     )}
-                    <span className="shrink-0 font-mono text-xs tabular">{e.time}</span>
+                    <span className="shrink-0 font-mono text-xs tabular">{e.auto ? 'Autopay' : e.time}</span>
                   </p>
                 </div>
-                <p className="shrink-0 font-serif text-[22px] tracking-[-0.01em] tabular">{formatINR(Number(e.amount) || 0)}</p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <p className="font-serif text-[22px] tracking-[-0.01em] tabular">{formatINR(Number(e.amount) || 0)}</p>
+                  {e.id && <DeleteButton label={`${e.item || e.category} ${formatINR(Number(e.amount) || 0)}`} onDelete={() => remove.run(e.id!)} />}
+                </div>
               </li>
             ))}
           </ul>

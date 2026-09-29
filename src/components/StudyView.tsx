@@ -2,15 +2,17 @@ import { useEffect, useRef, type FormEvent } from 'react'
 import { BookOpenText } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
+import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
 import { useSubmit } from '../hooks/useSubmit'
 import { formatDuration, parseDuration } from '../lib/duration'
 import { describeError } from '../services/graphClient'
-import { addSession, loadStudy } from '../services/study'
+import { addSession, deleteSession, loadStudy } from '../services/study'
 import {
   AnimatedNumber,
   BigFigure,
   Card,
+  DeleteButton,
   EmptyState,
   ErrorNote,
   FieldLabel,
@@ -43,6 +45,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const { data, setData, error: loadError, loading, retry } = useDayData(loadStudy, day, onAuthLost)
   const [draft, setDraft] = useDraft<Draft>('study', EMPTY)
   const submit = useSubmit('session', onAuthLost)
+  const remove = useDelete('session', deleteSession, setData, onAuthLost)
   const topicRef = useRef<HTMLInputElement>(null)
   const durationRef = useRef<HTMLInputElement>(null)
 
@@ -186,6 +189,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
         >
           <span id="study-sessions">Today’s sessions</span>
         </SectionTitle>
+        {remove.error && <ErrorNote message={remove.error} />}
         {sessions.length === 0 ? (
           !loading && (
             <EmptyState
@@ -205,9 +209,10 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
                   <p className="truncate text-[15px] text-ink">{s.topic}</p>
                   <p className="mt-0.5 font-mono text-xs text-muted tabular">{s.time}</p>
                 </div>
-                <p className="shrink-0 font-serif text-[22px] tracking-[-0.01em] tabular">
-                  {formatDuration(Number(s.duration) || 0)}
-                </p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <p className="font-serif text-[22px] tracking-[-0.01em] tabular">{formatDuration(Number(s.duration) || 0)}</p>
+                  {s.id && <DeleteButton label={`${s.topic} ${formatDuration(Number(s.duration) || 0)}`} onDelete={() => remove.run(s.id!)} />}
+                </div>
               </li>
             ))}
           </ul>

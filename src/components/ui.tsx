@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, CircleNotch, WarningCircle } from '@phosphor-icons/react'
+import { Check, CircleNotch, Trash, WarningCircle } from '@phosphor-icons/react'
 import type { SubmitState } from '../hooks/useSubmit'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -188,5 +188,49 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
         </button>
       }
     />
+  )
+}
+
+/**
+ * Two taps to delete: the bin turns into a red "Delete" for a few seconds, and only that
+ * second tap removes the entry, so a stray tap while scrolling never loses anything.
+ */
+export function DeleteButton({ label, onDelete }: { label: string; onDelete: () => Promise<boolean> }) {
+  const [state, setState] = useState<'idle' | 'confirm' | 'deleting'>('idle')
+
+  useEffect(() => {
+    if (state !== 'confirm') return
+    const t = setTimeout(() => setState('idle'), 4000)
+    return () => clearTimeout(t)
+  }, [state])
+
+  if (state === 'idle') {
+    return (
+      <button
+        type="button"
+        aria-label={`Delete ${label}`}
+        onClick={() => setState('confirm')}
+        className="-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-line/60 hover:text-danger active:scale-95"
+      >
+        <Trash size={17} aria-hidden />
+      </button>
+    )
+  }
+  return (
+    <button
+      type="button"
+      aria-label={state === 'deleting' ? `Deleting ${label}` : `Confirm delete ${label}`}
+      disabled={state === 'deleting'}
+      onClick={async () => {
+        setState('deleting')
+        if (!(await onDelete())) setState('idle')
+      }}
+      onBlur={() => state === 'confirm' && setState('idle')}
+      autoFocus
+      className="animate-pop flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-danger px-3 text-[13px] font-medium text-paper disabled:opacity-70"
+    >
+      {state === 'deleting' ? <CircleNotch size={14} weight="bold" className="animate-spin" aria-hidden /> : <Trash size={14} weight="bold" aria-hidden />}
+      Delete
+    </button>
   )
 }

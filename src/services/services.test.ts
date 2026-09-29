@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createFakeGraph, fromBase64, toBase64, type FakeGraph, type FakeOptions } from '../dev/fakeGraph'
 import { base64ToSheets, sheetsToBase64, type Sheets } from '../dev/xlsxFixtures'
 import { setFileTarget } from './config'
-import { addExpense, EXPENSE_HEADERS, loadExpenses, paymentLabel } from './expenses'
+import { addExpense, deleteExpense, EXPENSE_HEADERS, loadExpenses, paymentLabel } from './expenses'
 import { configureGraph, GraphError } from './graphClient'
-import { addSession, loadStudy, STUDY_HEADERS } from './study'
+import { addSession, deleteSession, loadStudy, STUDY_HEADERS } from './study'
+import { applyAutopays, loadExpensesWithAutopay, setAutopays, type Autopay } from './autopay'
 import { forgetWorkbook } from './workbook'
 
 const SEP30 = (h = 10, m = 0) => new Date(2026, 8, 30, h, m)
@@ -486,5 +487,132 @@ describe('HTTP errors', () => {
     })
     await expect(addExpense({ id: id(), amount: 20, category: 'Food', payment: 'Cash', item: 'second' }, SEP30())).rejects.toMatchObject({ kind: 'locked' })
     expect(fake.state.file!.base64).toBe(before)
+  })
+})
+
+describe('daily autopay', () => {
+  const OCT = 'Oct 2026 - Expenses'
+  const jar = (firstDay: Date): Autopay => ({
+    key: 'jar',
+    item: 'Jar',
+    amount: 70,
+    category: 'Savings',
+    payment: 'UPI',
+    upiApp: 'GPay',
+    firstDay,
+  })
+  const SAVINGS = 3 // column index in EXPENSE_HEADERS
+  const OCT2 = new Date(2026, 9, 2, 8, 0)
+
+  beforeEach(() => setup())
+
+  it('adds ₹70 to Savings for every missed day, across the month boundary, in one upload', async () => {
+    setAutopays([jar(new Date(2026, 8, 29))])
+    expect(await applyAutopays(OCT2)).toBe(4)
+    const s = sheets()
+    expect(s[EXP]!.slice(1).map((r) => [r[0], r[SAVINGS], r[9]])).toEqual([
+      ['29/09/2026', 70, 70],
+      ['30/09/2026', 70, 70],
+    ])
+    expect(s[OCT]!.slice(1).map((r) => [r[0], r[SAVINGS], r[9]])).toEqual([
+      ['01/10/2026', 70, 70],
+      ['02/10/2026', 70, 70],
+    ])
+    expect(JSON.parse(String(s[OCT]![2]![10]))).toEqual([
+      { id: 'autopay:jar:02/10/2026', item: 'Jar', amount: 70, category: 'Savings', payment: 'UPI', upiApp: 'GPay', time: '00:00', auto: true },
+    ])
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
+  })
+
+  it('never adds the same day twice (reloads, other devices)', async () => {
+    setAutopays([jar(new Date(2026, 8, 30))])
+    await applyAutopays(SEP30())
+    forgetWorkbook() // e.g. the phone opening the app afterwards
+    expect(await applyAutopays(SEP30(23, 0))).toBe(0)
+    expect(sheets()[EXP]!).toHaveLength(2)
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
+  })
+
+  it('joins the day’s existing row and totals, and shows up as an Autopay entry', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, expRow(405, [{ id: 'a', item: 'Coffee', amount: 405, category: 'Food', time: '03:31' }])] })
+    setAutopays([jar(new Date(2026, 8, 30))])
+    const s = await loadExpensesWithAutopay(SEP30())
+    expect(sheets()[EXP]![1]!.slice(0, 10)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 475])
+    expect(s).toMatchObject({ todayTotal: 475 })
+    expect(s.entries.map((e) => [e.item, e.auto])).toEqual([
+      ['Coffee', undefined],
+      ['Jar', true],
+    ])
+  })
+
+  it('skips a day where Jar ₹70 was already entered by hand', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 0, 0, 70, 0, 0, 0, 0, 0, 70, JSON.stringify([{ id: 'm', item: 'Jar', amount: 70, category: 'Savings', time: '03:39' }])]] })
+    setAutopays([jar(new Date(2026, 8, 30))])
+    expect(await applyAutopays(SEP30())).toBe(0)
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(0)
+  })
+
+  it('leaves an unreadable day alone but still adds the others', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, ['29/09/2026', 0, 0, 0, 0, 0, 0, 0, 0, 0, '{broken']] })
+    setAutopays([jar(new Date(2026, 8, 29))])
+    expect(await applyAutopays(SEP30())).toBe(1)
+    expect(sheets()[EXP]![1]![10]).toBe('{broken')
+    expect(sheets()[EXP]![2]!.slice(0, 4)).toEqual(['30/09/2026', 0, 0, 70])
+  })
+
+  it('does nothing before its first day, and loading alone writes nothing then', async () => {
+    setAutopays([jar(new Date(2026, 9, 1))])
+    expect(await applyAutopays(SEP30())).toBe(0)
+    await loadExpensesWithAutopay(SEP30())
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(0)
+  })
+})
+
+describe('deleting today’s entries', () => {
+  beforeEach(() => setup())
+
+  it('removes an expense and takes it off its category and the total', async () => {
+    await addExpense({ id: 'a', amount: 405, category: 'Food', payment: 'Cash', item: 'Coffee' }, SEP30(9))
+    await addExpense({ id: 'b', amount: 120.5, category: 'Food', payment: 'Cash', item: 'Lunch' }, SEP30(13))
+    await addExpense({ id: 'c', amount: 70, category: 'Savings', payment: 'Cash', item: 'Jar' }, SEP30(14))
+    const s = await deleteExpense('b', SEP30(15))
+    expect(sheets()[EXP]![1]!.slice(0, 10)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 475])
+    expect(s).toMatchObject({ todayTotal: 475, monthTotal: 475 })
+    expect(s.entries.map((e) => e.id)).toEqual(['a', 'c'])
+  })
+
+  it('deleting something already gone (other device, retry) changes nothing', async () => {
+    await addExpense({ id: 'a', amount: 10, category: 'Food', payment: 'Cash', item: 'Tea' }, SEP30())
+    await deleteExpense('a', SEP30())
+    const uploads = fake.calls.filter((c) => c === 'PUT content').length
+    await deleteExpense('a', SEP30())
+    await deleteExpense('nope', SEP30())
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(uploads)
+    expect(sheets()[EXP]![1]!.slice(0, 11)).toEqual(['30/09/2026', 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]'])
+  })
+
+  it('a deleted autopay stays deleted: it is not added back on the next load', async () => {
+    setAutopays([{ key: 'jar', item: 'Jar', amount: 70, category: 'Savings', payment: 'UPI', upiApp: 'GPay', firstDay: new Date(2026, 8, 30) }])
+    await applyAutopays(SEP30())
+    const s = await deleteExpense('autopay:jar:30/09/2026', SEP30())
+    expect(s.entries).toEqual([])
+    expect(JSON.parse(String(sheets()[EXP]![1]![10]))).toEqual([{ id: 'autopay:jar:30/09/2026', removed: true }])
+    expect(await applyAutopays(SEP30(22))).toBe(0)
+    expect((await loadExpenses(SEP30(22))).todayTotal).toBe(0)
+  })
+
+  it('refuses to delete when Details is invalid JSON, and changes nothing', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 5, 0, 0, 0, 0, 0, 0, 0, 5, '{broken']] })
+    await expect(deleteExpense('a', SEP30())).rejects.toMatchObject({ kind: 'data' })
+    expect(sheets()[EXP]![1]![10]).toBe('{broken')
+  })
+
+  it('removes a study session and its minutes', async () => {
+    await addSession({ id: 's1', topic: 'React', duration: 45 }, SEP30(9))
+    await addSession({ id: 's2', topic: 'DSA', duration: 30 }, SEP30(10))
+    const s = await deleteSession('s1', SEP30(11))
+    expect(sheets()[STU]![1]!.slice(0, 2)).toEqual(['30/09/2026', 30])
+    expect(s).toMatchObject({ todayMinutes: 30, monthMinutes: 30 })
+    expect(s.sessions.map((x) => x.topic)).toEqual(['DSA'])
   })
 })
