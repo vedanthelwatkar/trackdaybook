@@ -41,7 +41,7 @@ interface Draft {
   id?: string
 }
 const EMPTY: Draft = { topic: '', duration: '' }
-const PRESETS = ['15m', '30m', '45m', '1h', '1h 30m', '2h']
+const PRESETS = ['15m', '30m', '45m', '1h', '1.5h', '2h']
 
 export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const { data, setData, error: loadError, loading, retry } = useDayData(loadStudy, day, onAuthLost)
@@ -163,7 +163,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
                     key={p}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => update({ duration: p })}
+                    onClick={() => update({ duration: selected ? '' : p })}
                     className="h-9 rounded-md border border-line px-1 font-mono text-xs whitespace-nowrap text-ink-soft transition-[background-color,border-color,color,transform] duration-200 hover:border-line-strong active:scale-95 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
                   >
                     {p}
