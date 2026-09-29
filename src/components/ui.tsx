@@ -52,6 +52,18 @@ export function TodayHeading({ date, children }: { date: string; children: React
   )
 }
 
+/** "This month ……… ₹4,050": the running total for the current month's sheet. */
+export function MonthTotal({ testId, children }: { testId: string; children: ReactNode }) {
+  return (
+    <div className="mt-3 flex items-baseline justify-between border-y border-line py-3 text-sm">
+      <span className="text-muted">This month</span>
+      <span className="font-medium tabular" data-testid={testId}>
+        {children}
+      </span>
+    </div>
+  )
+}
+
 export function BigFigure({ label, children, loading }: { label: string; children: ReactNode; loading: boolean }) {
   return (
     <div data-testid="today-total">

@@ -70,6 +70,13 @@ describe('the OneDrive file', () => {
     expect(paymentLabel(s.entries[0]!)).toBe('')
   })
 
+  it('totals study minutes for the whole month, including today', async () => {
+    setup({ [STU]: [STUDY_HEADERS, ['28/09/2026', 90, '[]'], ['29/09/2026', 45, '[]'], ['', 'stray', '']] })
+    expect(await loadStudy(SEP30())).toMatchObject({ todayMinutes: 0, monthMinutes: 135 })
+    const s = await addSession({ id: id(), topic: 'React', duration: 30 }, SEP30())
+    expect(s).toMatchObject({ todayMinutes: 30, monthMinutes: 165 })
+  })
+
   it('reads nothing and writes nothing just by loading', async () => {
     expect(await loadExpenses(SEP30())).toMatchObject({ todayTotal: 0, monthTotal: 0, entries: [] })
     expect(await loadStudy(SEP30())).toMatchObject({ todayMinutes: 0, sessions: [] })

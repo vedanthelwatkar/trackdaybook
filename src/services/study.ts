@@ -17,6 +17,7 @@ export interface StudySession {
 export interface StudySnapshot {
   day: string
   todayMinutes: number
+  monthMinutes: number
   sessions: StudySession[]
   /** Today's Topics cell isn't valid JSON. */
   topicsInvalid: boolean
@@ -50,9 +51,14 @@ export function mergeSession(existing: Row | null, day: string, session: StudySe
 function snapshot(data: SheetData | null, day: string): StudySnapshot {
   const today = data ? findRow(data, (c) => normaliseDateCell(c) === day)?.row : undefined
   const topics = readJsonArray(today?.[2])
+  let monthMinutes = 0
+  for (const row of data?.rows ?? []) {
+    if (normaliseDateCell(row[0])) monthMinutes += readNumber(row[1]) ?? 0 // skips header and stray rows
+  }
   return {
     day,
     todayMinutes: today ? (readNumber(today[1]) ?? 0) : 0,
+    monthMinutes,
     sessions: topics.ok ? toSessions(topics.items) : [],
     topicsInvalid: !topics.ok,
   }

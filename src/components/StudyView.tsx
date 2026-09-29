@@ -15,6 +15,7 @@ import {
   ErrorNote,
   FieldLabel,
   LoadError,
+  MonthTotal,
   SectionTitle,
   SubmitButton,
   TodayHeading,
@@ -80,6 +81,9 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   return (
     <div className="space-y-6">
       <TodayHeading date={dateLabel}>
+        <MonthTotal testId="study-month-total">
+          <AnimatedNumber value={data?.monthMinutes ?? 0} format={formatDuration} />
+        </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.topicsInvalid && (
           <ErrorNote message="Today's Excel data couldn't be read because the Topics cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />

@@ -25,6 +25,7 @@ import {
   ErrorNote,
   FieldLabel,
   LoadError,
+  MonthTotal,
   SectionTitle,
   SubmitButton,
   TodayHeading,
@@ -111,6 +112,9 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
   return (
     <div className="space-y-6">
       <TodayHeading date={dateLabel}>
+        <MonthTotal testId="month-total">
+          <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
+        </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.detailsInvalid && (
           <ErrorNote message="Today's Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
@@ -183,7 +187,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
           </fieldset>
 
           <div role="radiogroup" aria-labelledby="paid-with">
-            <div className="mb-2 flex h-7 items-center justify-between gap-3">
+            <div className="mb-2 flex h-8 items-center justify-between gap-3">
               <span id="paid-with" className="eyebrow">
                 Paid with
               </span>
@@ -194,7 +198,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
                     name="upiApp"
                     value={draft.upiApp}
                     onChange={(e) => update({ upiApp: e.target.value as UpiApp })}
-                    className="h-7 cursor-pointer appearance-none rounded-full border border-line bg-paper/60 pr-7 pl-3 text-[13px] text-ink transition-colors hover:border-line-strong focus:border-ink focus:outline-none"
+                    className="h-8 cursor-pointer appearance-none rounded-full border border-line bg-paper/60 pr-8 pl-3.5 text-base text-ink transition-colors hover:border-line-strong focus:border-ink focus:outline-none"
                   >
                     {UPI_APPS.map((a) => (
                       <option key={a} value={a}>
@@ -259,12 +263,6 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         <BigFigure label="spent today" loading={loading}>
           <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
         </BigFigure>
-        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-3 text-sm">
-          <span className="text-muted">This month</span>
-          <span className="font-medium tabular" data-testid="month-total">
-            <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
-          </span>
-        </div>
       </section>
 
       <section aria-labelledby="expense-activity" className="animate-rise [animation-delay:120ms]">
