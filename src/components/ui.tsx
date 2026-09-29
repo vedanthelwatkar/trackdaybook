@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, CircleNotch, WarningCircle } from '@phosphor-icons/react'
+import type { SubmitState } from '../hooks/useSubmit'
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Tweens between values; screen readers get only the final value. */
+export function AnimatedNumber({ value, format }: { value: number; format: (n: number) => string }) {
+  const [shown, setShown] = useState(value)
+  const from = useRef(value)
+
+  useEffect(() => {
+    const start = from.current
+    if (start === value || prefersReducedMotion()) {
+      from.current = value
+      setShown(value)
+      return
+    }
+    const t0 = performance.now()
+    const duration = 650
+    let raf = 0
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / duration)
+      const eased = 1 - Math.pow(1 - p, 3)
+      const current = start + (value - start) * eased
+      from.current = current
+      setShown(p === 1 ? value : current)
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+
+  return (
+    <>
+      <span aria-hidden="true">{format(Math.round(shown * 100) / 100)}</span>
+      <span className="sr-only">{format(value)}</span>
+    </>
+  )
+}
+
+export function TodayHeading({ date, children }: { date: string; children: ReactNode }) {
+  return (
+    <header className="animate-rise">
+      <p className="eyebrow flex items-center gap-2">
+        <span>Today</span>
+        <span className="size-[3px] rounded-full bg-faint" aria-hidden />
+        <span className="tracking-[0.08em]">{date}</span>
+      </p>
+      {children}
+    </header>
+  )
+}
+
+export function BigFigure({ label, children, loading }: { label: string; children: ReactNode; loading: boolean }) {
+  return (
+    <div className="mt-3" data-testid="today-total">
+      <p
+        className={`font-serif text-[clamp(3.25rem,16vw,5.75rem)] leading-[0.95] tracking-[-0.035em] tabular transition-opacity duration-300 ${loading ? 'opacity-30' : ''}`}
+        aria-live="polite"
+        aria-busy={loading}
+      >
+        {children}
+      </p>
+      <p className="mt-1.5 text-[15px] text-muted">{label}</p>
+    </div>
+  )
+}
+
+export function FieldLabel({ htmlFor, children, hint }: { htmlFor?: string; children: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-3">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="eyebrow">
+          {children}
+        </label>
+      ) : (
+        <span className="eyebrow">{children}</span>
+      )}
+      {hint}
+    </div>
+  )
+}
+
+export const textInputClass =
+  'w-full rounded-[10px] border border-line bg-paper/60 px-3.5 py-3 text-base text-ink transition-colors duration-200 hover:border-line-strong focus:border-ink focus:bg-card focus:outline-none'
+
+export function SubmitButton({ state, label, disabled }: { state: SubmitState; label: string; disabled?: boolean }) {
+  // While saving, and during the brief "Added" confirmation, the button is inert but fully opaque.
+  const inert = state !== 'idle'
+  return (
+    <>
+    <button
+      type="submit"
+      disabled={inert || disabled}
+      className={`relative flex h-13 w-full items-center justify-center gap-2 overflow-hidden rounded-xl text-[15px] font-medium transition-[transform,background-color,color] duration-200 ease-out-soft ${
+        inert
+          ? 'cursor-default bg-ink text-paper'
+          : disabled
+            ? 'cursor-not-allowed bg-line text-muted'
+            : 'bg-ink text-paper hover:bg-ink-soft active:scale-[0.985]'
+      }`}
+    >
+      {state === 'saving' && (
+        <>
+          <CircleNotch size={18} weight="bold" className="animate-spin" aria-hidden />
+          Saving to Excel…
+        </>
+      )}
+      {state === 'saved' && (
+        <>
+          <span className="animate-pop grid size-5 place-items-center rounded-full bg-accent text-paper">
+            <Check size={12} weight="bold" aria-hidden />
+          </span>
+          Added to Excel
+        </>
+      )}
+      {state === 'idle' && label}
+    </button>
+    {/* Announces progress without relying on the button's changing label. */}
+    <span className="sr-only" role="status">
+      {state === 'saving' ? 'Saving to Excel' : state === 'saved' ? 'Added to Excel' : ''}
+    </span>
+    </>
+  )
+}
+
+export function ErrorNote({ message, action }: { message: string; action?: ReactNode }) {
+  return (
+    <div role="alert" className="animate-rise mt-3 flex gap-2.5 rounded-[10px] bg-danger-soft px-3.5 py-3 text-sm text-danger">
+      <WarningCircle size={18} weight="bold" className="mt-px shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="leading-snug">{message}</p>
+        {action}
+      </div>
+    </div>
+  )
+}
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`rounded-2xl border border-line bg-card p-4 shadow-[0_1px_0_rgba(28,27,24,0.02),0_12px_32px_-18px_rgba(28,27,24,0.08)] sm:p-6 ${className}`}>
+      {children}
+    </div>
+  )
+}
+
+export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="mb-1 flex items-baseline justify-between border-b border-line pb-3">
+      <h2 className="font-serif text-[26px] leading-none tracking-[-0.01em]">{children}</h2>
+      {aside && <span className="font-mono text-xs text-muted tabular">{aside}</span>}
+    </div>
+  )
+}
+
+export function EmptyState({ icon, title, body }: { icon: ReactNode; title: string; body: string }) {
+  return (
+    <div className="animate-rise flex flex-col items-center px-6 py-9 text-center">
+      <div className="mb-4 grid size-11 place-items-center rounded-full border border-dashed border-line-strong text-faint">
+        {icon}
+      </div>
+      <p className="font-serif text-[22px] leading-tight text-ink-soft">{title}</p>
+      <p className="mt-1.5 max-w-[16rem] text-sm leading-relaxed text-muted">{body}</p>
+    </div>
+  )
+}
+
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <ErrorNote
+      message={message}
+      action={
+        <button type="button" onClick={onRetry} className="mt-1.5 font-medium underline underline-offset-4">
+          Try again
+        </button>
+      }
+    />
+  )
+}

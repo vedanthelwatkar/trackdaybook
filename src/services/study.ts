@@ -1,0 +1,84 @@
+import { dayKey, normaliseDateCell, sheetName, timeOfDay } from '../lib/dates'
+import { containsId, invalidJsonError, isRecord, notANumberError, readJsonArray, readNumber } from './cells'
+import { findRow, nextRowNumber, withRow, type Row, type RowPatch, type SheetData } from './sheets'
+import { readBook, serialized, transact } from './workbook'
+
+export const STUDY_HEADERS = ['Date', 'Total Duration', 'Topics']
+
+export interface StudySession {
+  /** Client-generated; makes retries after a network failure idempotent. */
+  id?: string
+  topic: string
+  /** Minutes. */
+  duration: number
+  time: string
+}
+
+export interface StudySnapshot {
+  day: string
+  todayMinutes: number
+  sessions: StudySession[]
+  /** Today's Topics cell isn't valid JSON. */
+  topicsInvalid: boolean
+}
+
+export interface NewSession {
+  id: string
+  topic: string
+  duration: number
+}
+
+function toSessions(items: unknown[]): StudySession[] {
+  return items.filter(isRecord).map((x) => ({
+    id: typeof x.id === 'string' ? x.id : undefined,
+    topic: typeof x.topic === 'string' ? x.topic : '',
+    duration: typeof x.duration === 'number' ? x.duration : (readNumber(x.duration as string) ?? 0),
+    time: typeof x.time === 'string' ? x.time : '',
+  }))
+}
+
+/** Cells to write for adding `session` to the day's row (null = leave untouched), based on the row as it is in Excel now. */
+export function mergeSession(existing: Row | null, day: string, session: StudySession): RowPatch {
+  const total = readNumber(existing?.[1])
+  if (total === null) throw notANumberError('Total Duration')
+  const topics = readJsonArray(existing?.[2])
+  if (!topics.ok) throw invalidJsonError('Topics')
+
+  return [existing ? null : day, total + session.duration, JSON.stringify([...topics.items, session])]
+}
+
+function snapshot(data: SheetData | null, day: string): StudySnapshot {
+  const today = data ? findRow(data, (c) => normaliseDateCell(c) === day)?.row : undefined
+  const topics = readJsonArray(today?.[2])
+  return {
+    day,
+    todayMinutes: today ? (readNumber(today[1]) ?? 0) : 0,
+    sessions: topics.ok ? toSessions(topics.items) : [],
+    topicsInvalid: !topics.ok,
+  }
+}
+
+export async function loadStudy(now = new Date()): Promise<StudySnapshot> {
+  return snapshot((await readBook()).read(sheetName('Study', now)), dayKey(now))
+}
+
+export function addSession(input: NewSession, now = new Date()): Promise<StudySnapshot> {
+  const name = sheetName('Study', now)
+  const day = dayKey(now)
+  const session: StudySession = { id: input.id, topic: input.topic.trim(), duration: input.duration, time: timeOfDay(now) }
+
+  return serialized(() =>
+    transact((book) => {
+      const data = book.ensureSheet(name, STUDY_HEADERS)
+      const found = findRow(data, (c) => normaliseDateCell(c) === day)
+
+      const existing = readJsonArray(found?.row[2])
+      if (existing.ok && containsId(existing.items, input.id)) return { result: snapshot(data, day), changed: false }
+
+      const patch = mergeSession(found?.row ?? null, day, session)
+      const rowNumber = found?.rowNumber ?? nextRowNumber(data)
+      const written = book.writeRow(name, rowNumber, patch, found?.row)
+      return { result: snapshot(withRow(data, rowNumber, written), day), changed: true }
+    }),
+  )
+}

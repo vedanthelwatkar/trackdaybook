@@ -1,0 +1,541 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+import {
+  addExpense,
+  addSession,
+  EXPENSE_HEADERS,
+  fake,
+  fillExpense,
+  monthTotal,
+  openTab,
+  panel,
+  readSheets,
+  screenshot,
+  start,
+  todayTotal,
+} from './helpers'
+
+const EXP = (d: Date) => `${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()} - Expenses`
+const STU = (d: Date) => `${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()} - Study`
+
+test.describe('connect', () => {
+  test('first visit shows Connect Microsoft, then the Expenses screen', async ({ page }, info) => {
+    await start(page, { signedIn: false })
+    await expect(page.getByRole('button', { name: 'Connect Microsoft' })).toBeVisible()
+    await screenshot(page, info.project.name, 'connect')
+    await page.getByRole('button', { name: 'Connect Microsoft' }).click()
+    await expect(page.getByRole('button', { name: 'Connected' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Expenses' })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+test.describe('expenses', () => {
+  test('empty state, then the full flow: totals, history, one row per day, JSON', async ({ page }, info) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await expect(p.getByText('No expenses yet today.')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+    await screenshot(page, info.project.name, 'expenses-empty')
+
+    await addExpense(page, '200', 'Food', "McDonald's")
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹200')
+
+    await addExpense(page, '350', 'Food', 'Dinner')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹550')
+
+    await addExpense(page, '500', 'Vehicle', 'Petrol')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹1,050')
+    await expect(monthTotal(page)).toHaveText('₹1,050')
+
+    const sheet = (await readSheets(page))[EXP(new Date())]!
+    expect(sheet).toHaveLength(2) // header + one row for today
+    expect(sheet[1]!.slice(1, 10)).toEqual([550, 500, 0, 0, 0, 0, 0, 0, 1050])
+
+    // Duplicate item names stay separate entries.
+    await addExpense(page, '300', 'Food', "McDonald's")
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹1,350')
+    const row = (await readSheets(page))[EXP(new Date())]!
+    expect(row).toHaveLength(2)
+    const details = JSON.parse(row[1]![10] as string) as { id: string; item: string; amount: number; category: string }[]
+    expect(details.map((d) => [d.item, d.amount, d.category])).toEqual([
+      ["McDonald's", 200, 'Food'],
+      ['Dinner', 350, 'Food'],
+      ['Petrol', 500, 'Vehicle'],
+      ["McDonald's", 300, 'Food'],
+    ])
+    expect(new Set(details.map((d) => d.id)).size).toBe(4)
+
+    // History: newest first, both McDonald's rows present.
+    const items = p.getByRole('listitem')
+    await expect(items).toHaveCount(4)
+    await expect(items.first()).toContainText("McDonald's")
+    await expect(items.first()).toContainText('₹300')
+    await expect(p.getByText('4 entries')).toBeVisible()
+    await screenshot(page, info.project.name, 'expenses-filled')
+    await screenshot(page, info.project.name, 'expenses-filled-full', true)
+  })
+
+  test('shows a saving state, blocks double submission, then confirms', async ({ page }) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await fillExpense(page, '120', 'Shopping', 'Socks')
+    const button = p.getByRole('button', { name: 'Add expense' })
+    await button.click()
+    const saving = p.getByRole('button', { name: /Saving to Excel/ })
+    await expect(saving).toBeVisible()
+    await expect(saving).toBeDisabled()
+    await saving.click({ force: true }) // a second tap while saving does nothing
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('')
+    expect(JSON.parse((await readSheets(page))[EXP(new Date())]![1]![10] as string)).toHaveLength(1)
+  })
+
+  test('amount validation', async ({ page }) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    const amount = p.getByRole('textbox', { name: 'Amount' })
+    const button = p.getByRole('button', { name: 'Add expense' })
+
+    await expect(button).toBeDisabled() // empty
+    await amount.fill('0')
+    await expect(p.getByText('Enter an amount above ₹0')).toBeVisible()
+    await expect(button).toBeDisabled()
+    await amount.fill('-45')
+    await expect(amount).toHaveValue('45') // minus sign can't be typed
+    await amount.fill('abc')
+    await expect(amount).toHaveValue('')
+    await amount.fill('123456.789')
+    await expect(amount).toHaveValue('1,23,456.78')
+    await expect(button).toBeEnabled()
+  })
+
+  test('an empty description is allowed and shows the category', async ({ page }) => {
+    await start(page)
+    await addExpense(page, '40', 'Utilities', '')
+    await expect(panel(page, 'expenses').getByRole('listitem').first()).toContainText('Utilities')
+  })
+})
+
+test.describe('study', () => {
+  test('full flow, totals and Topics JSON', async ({ page }, info) => {
+    await start(page)
+    await openTab(page, 'Study')
+    const p = panel(page, 'study')
+    await expect(p.getByText('Nothing studied yet today.')).toBeVisible()
+    await screenshot(page, info.project.name, 'study-empty')
+
+    await addSession(page, 'React', '1h 30m')
+    await expect(todayTotal(page, 'study')).toHaveText('1h 30m')
+    await addSession(page, 'AWS', '1h 45m')
+    await expect(todayTotal(page, 'study')).toHaveText('3h 15m')
+
+    const sheet = (await readSheets(page))[STU(new Date())]!
+    expect(sheet).toHaveLength(2)
+    expect(sheet[1]![1]).toBe(195)
+    expect((JSON.parse(sheet[1]![2] as string) as { topic: string; duration: number }[]).map((s) => [s.topic, s.duration])).toEqual([
+      ['React', 90],
+      ['AWS', 105],
+    ])
+    await expect(p.getByRole('listitem').first()).toContainText('AWS')
+    await expect(p.getByRole('listitem').first()).toContainText('1h 45m')
+    await screenshot(page, info.project.name, 'study-filled')
+  })
+
+  test('duration parsing, quick buttons and validation', async ({ page }) => {
+    await start(page)
+    await openTab(page, 'Study')
+    const p = panel(page, 'study')
+    const duration = p.getByRole('textbox', { name: 'Duration' })
+    const button = p.getByRole('button', { name: 'Add session' })
+
+    for (const [input, minutes] of [['15m', 15], ['30m', 30], ['45m', 45], ['1h', 60], ['1h 30m', 90], ['2h', 120], ['90m', 90], ['105m', 105]] as const) {
+      await duration.fill(input)
+      await expect(p.getByText(`= ${minutes} min`)).toBeVisible()
+    }
+    for (const bad of ['0', '0m', '-10m', 'soon', 'h']) {
+      await duration.fill(bad)
+      await expect(p.getByText('Try “1h 30m” or “90m”')).toBeVisible()
+      await expect(button).toBeDisabled()
+    }
+    await duration.fill('')
+    await expect(button).toBeDisabled()
+
+    // Quick buttons fill the field and show as pressed.
+    await p.getByRole('button', { name: '1h 30m' }).click()
+    await expect(duration).toHaveValue('1h 30m')
+    await expect(p.getByRole('button', { name: '1h 30m' })).toHaveAttribute('aria-pressed', 'true')
+
+    // Topic is required.
+    await expect(button).toBeDisabled()
+    await p.getByRole('textbox', { name: 'Topic' }).fill('   ')
+    await expect(button).toBeDisabled()
+    await p.getByRole('textbox', { name: 'Topic' }).fill('TypeScript')
+    await expect(button).toBeEnabled()
+  })
+})
+
+test.describe('persistence and journey', () => {
+  test('the final product journey survives closing and reopening the app', async ({ page, context }) => {
+    await start(page)
+    await addExpense(page, '250', 'Food', "McDonald's")
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹250')
+    await expect(panel(page, 'expenses').getByRole('listitem').first()).toContainText("McDonald's")
+    await openTab(page, 'Study')
+    await addSession(page, 'React', '1h 30m')
+    await expect(todayTotal(page, 'study')).toHaveText('1h 30m')
+
+    await page.close() // "close the app"
+    const reopened = await context.newPage()
+    await reopened.goto('/')
+    await expect(todayTotal(reopened, 'expenses')).toHaveText('₹250')
+    await expect(panel(reopened, 'expenses').getByRole('listitem')).toHaveCount(1)
+    await reopened.getByRole('tab', { name: 'Study' }).click()
+    await expect(todayTotal(reopened, 'study')).toHaveText('1h 30m')
+    await expect(panel(reopened, 'study').getByText('React')).toBeVisible()
+  })
+
+  test('refresh keeps data', async ({ page }) => {
+    await start(page)
+    await addExpense(page, '99', 'Other', 'Stamps')
+    await page.reload()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹99')
+  })
+})
+
+test.describe('failures never lose input', () => {
+  test('network failure keeps the entry; retry saves it once', async ({ page }, info) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await fillExpense(page, '500', 'Food', 'Dinner')
+    await fake.failNext(page, 0)
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('alert')).toContainText("Couldn't save that expense. Couldn't reach Excel.")
+    await expect(p.getByRole('alert')).toContainText('Your entry is still here — try again.')
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('500')
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('Dinner')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0') // no pretend success
+    await screenshot(page, info.project.name, 'error-network')
+
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹500')
+    await expect(p.getByRole('listitem')).toHaveCount(1)
+  })
+
+  test('write applied but response lost: retry (even after a reload) is not recorded twice', async ({ page }) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await addExpense(page, '50', 'Food', 'Tea') // make sure the sheet exists
+    await fillExpense(page, '500', 'Food', 'Dinner')
+    await fake.loseNextWriteResponse(page)
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('alert')).toContainText("Couldn't save that expense")
+
+    await page.reload() // e.g. the app was closed and reopened
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('500')
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('Dinner')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹550')
+    await expect(p.getByRole('listitem')).toHaveCount(2)
+  })
+
+  test('same protection for study sessions', async ({ page }) => {
+    await start(page)
+    await openTab(page, 'Study')
+    const p = panel(page, 'study')
+    await addSession(page, 'Warm-up', '10m')
+    await p.getByRole('textbox', { name: 'Topic' }).fill('React')
+    await p.getByRole('textbox', { name: 'Duration' }).fill('90m')
+    await fake.loseNextWriteResponse(page)
+    await p.getByRole('button', { name: 'Add session' }).click()
+    await expect(p.getByRole('alert')).toContainText("Couldn't save that session")
+    await p.getByRole('button', { name: 'Add session' }).click()
+    await expect(todayTotal(page, 'study')).toHaveText('1h 40m')
+    await expect(p.getByRole('listitem')).toHaveCount(2)
+  })
+
+  test('session expiry: draft survives reconnect and is saved once', async ({ page }, info) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    await fillExpense(page, '500', 'Food', 'Dinner')
+    await fake.failNext(page, 401)
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('alert')).toContainText('Microsoft access expired. Sign in again to continue')
+    await expect(page.getByText('Your Microsoft session expired.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Disconnected' })).toBeVisible()
+    await screenshot(page, info.project.name, 'session-expired')
+
+    await page.getByRole('button', { name: 'Reconnect' }).click() // mock: reloads, like returning from Microsoft
+    await expect(page.getByRole('button', { name: 'Connected' })).toBeVisible()
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('500')
+    await expect(p.locator('input[value="Food"]')).toBeChecked()
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('Dinner')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹500')
+    await expect(p.getByRole('listitem')).toHaveCount(1)
+  })
+
+  test('load failure explains itself and offers a retry', async ({ page }, info) => {
+    await start(page)
+    await addExpense(page, '20', 'Food', 'Tea')
+    await page.evaluate(() => localStorage.setItem('daybook:mock-fail-next', '0'))
+    await page.reload()
+    const p = panel(page, 'expenses')
+    await expect(p.getByRole('alert')).toContainText("Couldn't reach Excel. Check your connection and try again.")
+    await screenshot(page, info.project.name, 'error-load')
+    await p.getByRole('button', { name: 'Try again' }).click()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹20')
+    await expect(p.getByRole('alert')).toBeHidden()
+  })
+})
+
+test.describe('workbook data safety', () => {
+  test('invalid Details JSON: clear notice, save refused, cell untouched', async ({ page }, info) => {
+    const today = new Date()
+    const key = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`
+    await start(page, { sheets: { [EXP(today)]: [EXPENSE_HEADERS, [key, 70, 0, 0, 0, 0, 0, 0, 0, 70, '[{"item":"Lunch"']] } })
+    const p = panel(page, 'expenses')
+    await expect(p.getByText(/Details cell contains invalid JSON/).first()).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹70')
+    await addExpenseExpectingError()
+    await screenshot(page, info.project.name, 'invalid-json')
+    expect((await readSheets(page))[EXP(today)]![1]).toEqual([key, 70, 0, 0, 0, 0, 0, 0, 0, 70, '[{"item":"Lunch"'])
+
+    async function addExpenseExpectingError() {
+      await fillExpense(page, '10', 'Food', 'Tea')
+      await p.getByRole('button', { name: 'Add expense' }).click()
+      await expect(p.getByRole('alert').last()).toContainText('Your entry is still here.')
+      await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('10')
+    }
+  })
+
+  test('a save made in Excel elsewhere is picked up and added to, never overwritten', async ({ page }) => {
+    await start(page)
+    await addExpense(page, '200', 'Food', 'Lunch')
+    // Someone saves the workbook from Excel on another device (Food 200 → 300, plus an entry).
+    const sheets = await readSheets(page)
+    const name = EXP(new Date())
+    const row = sheets[name]![1]!
+    row[1] = 300
+    row[9] = 300
+    row[10] = JSON.stringify([...(JSON.parse(row[10] as string) as unknown[]), { id: 'excel', item: 'Chai', amount: 100, category: 'Food', time: '16:00' }])
+    await fake.setSheets(page, sheets)
+
+    // No reload: the next save starts from the newer file (different eTag), not the app's copy.
+    await addExpense(page, '150', 'Food', 'Snacks')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹450')
+    const after = (await readSheets(page))[name]!
+    expect(after[1]![1]).toBe(450)
+    expect((JSON.parse(after[1]![10] as string) as { item: string }[]).map((e) => e.item)).toEqual(['Lunch', 'Chai', 'Snacks'])
+    await expect(panel(page, 'expenses').getByRole('listitem')).toHaveCount(3)
+  })
+
+  test('missing OneDrive file: says so, keeps the entry, creates nothing', async ({ page }, info) => {
+    await start(page, { missingFile: true })
+    const p = panel(page, 'expenses')
+    await expect(p.getByRole('alert')).toContainText("Couldn't find MyTracker.xlsx")
+    await fillExpense(page, '10', 'Food', 'Tea')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('alert').last()).toContainText('Your entry is still here')
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('10')
+    expect(await readSheets(page)).toBeNull()
+    await screenshot(page, info.project.name, 'missing-file')
+  })
+})
+
+test.describe('month rollover', () => {
+  test('Sep 30 → Oct 1 while the app is open', async ({ page }) => {
+    await page.clock.install({ time: new Date(2026, 8, 30, 23, 58, 0) })
+    await start(page)
+    await addExpense(page, '300', 'Food', 'Late dinner')
+    await openTab(page, 'Study')
+    await addSession(page, 'React', '30m')
+    await expect(panel(page, 'study').getByText('Wednesday, 30 September')).toBeVisible()
+
+    await page.clock.runFor('03:00') // past midnight; the app re-checks the date every 30s
+    await expect(panel(page, 'study').getByText('Thursday, 1 October')).toBeVisible()
+    await expect(todayTotal(page, 'study')).toHaveText('0m')
+    await openTab(page, 'Expenses')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+    await expect(monthTotal(page)).toHaveText('₹0')
+
+    await addExpense(page, '40', 'Food', 'Midnight snack')
+    const wb = await readSheets(page)
+    expect(Object.keys(wb).sort()).toEqual(['Oct 2026 - Expenses', 'Sep 2026 - Expenses', 'Sep 2026 - Study', 'Sheet1'])
+    expect(wb['Sep 2026 - Expenses']!.map((r) => r[9])).toEqual(['Total', 300])
+    expect(wb['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 40])
+    expect(wb['Sep 2026 - Study']![1]![1]).toBe(30)
+  })
+
+  test('Dec 31 → Jan 1', async ({ page }) => {
+    await page.clock.install({ time: new Date(2026, 11, 31, 23, 59, 0) })
+    await start(page)
+    await addExpense(page, '100', 'Food', 'NYE')
+    await page.clock.runFor('02:00')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+    await addExpense(page, '50', 'Food', 'New year')
+    const wb = await readSheets(page)
+    expect(Object.keys(wb).sort()).toEqual(['Dec 2026 - Expenses', 'Jan 2027 - Expenses', 'Sheet1'])
+    expect(wb['Jan 2027 - Expenses']![1]![0]).toBe('01/01/2027')
+  })
+})
+
+test.describe('header menu', () => {
+  test('Connected → Disconnect returns to sign-in; workbook data is kept', async ({ page }, info) => {
+    await start(page)
+    await addExpense(page, '75', 'Food', 'Idli')
+    await page.getByRole('button', { name: 'Connected' }).click()
+    await expect(page.getByRole('link', { name: 'Add 11 PM reminder to Calendar' })).toHaveAttribute('href', '/daybook-reminder.ics')
+    await screenshot(page, info.project.name, 'menu')
+    await page.getByRole('button', { name: 'Disconnect Microsoft' }).click()
+    await expect(page.getByRole('button', { name: 'Connect Microsoft' })).toBeVisible()
+    expect(Object.keys(await readSheets(page))).toContain(EXP(new Date()))
+
+    await page.getByRole('button', { name: 'Connect Microsoft' }).click()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹75')
+  })
+
+  test('menu closes with Escape and outside taps', async ({ page }) => {
+    await start(page)
+    await page.getByRole('button', { name: 'Connected' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Disconnect Microsoft' })).toBeHidden()
+    await page.getByRole('button', { name: 'Connected' }).click()
+    await page.locator('main').click({ position: { x: 10, y: 10 } })
+    await expect(page.getByRole('button', { name: 'Disconnect Microsoft' })).toBeHidden()
+  })
+})
+
+test.describe('layout', () => {
+  test('no horizontal scrolling and nothing hidden behind the tab bar', async ({ page }, info) => {
+    await start(page)
+    for (let i = 0; i < 6; i++) await addExpense(page, String(100 + i), 'Quick Commerce', 'A fairly long description of groceries ordered late')
+    await page.locator('body').click({ position: { x: 5, y: 5 } })
+    for (const tab of ['Expenses', 'Study'] as const) {
+      await openTab(page, tab)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      const bar = await page.getByRole('tablist').boundingBox()
+      const last = page.locator(`#panel-${tab.toLowerCase()} section`).last()
+      const box = await last.boundingBox()
+      expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y)
+    }
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await screenshot(page, info.project.name, 'expenses-long', true)
+  })
+
+  test('touch devices: the tab bar is visible at rest and tucked away while typing', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'touch only')
+    await start(page)
+    const bar = page.locator('.tab-bar')
+    await expect(page.getByRole('textbox', { name: 'Amount' })).not.toBeFocused() // no autofocus that would hide the bar
+    await expect(bar).toBeInViewport()
+    await page.getByRole('textbox', { name: 'Amount' }).tap()
+    await expect(bar).not.toBeInViewport()
+    await page.locator('body').tap({ position: { x: 5, y: 5 } })
+    await expect(bar).toBeInViewport()
+  })
+
+  test('iPhone Home Screen app: Add expense sits above the tab bar without scrolling', async ({ page }, info) => {
+    test.skip(info.project.name !== 'iphone', 'iPhone only')
+    // Real standalone viewport minus the notch/home-indicator insets the emulator doesn't apply.
+    await page.setViewportSize({ width: 393, height: 852 - 59 - 34 + 16 + 16 })
+    await start(page)
+    const button = await panel(page, 'expenses').getByRole('button', { name: 'Add expense' }).boundingBox()
+    const bar = await page.getByRole('tablist').boundingBox()
+    expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y)
+    await screenshot(page, info.project.name, 'fold')
+  })
+})
+
+test.describe('keyboard and accessibility', () => {
+  test('keyboard-only use: autofocus, Enter moves on, arrows pick category and tabs', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'desktop keyboard')
+    await start(page)
+    const p = panel(page, 'expenses')
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toBeFocused()
+    await page.keyboard.type('450')
+    await page.keyboard.press('Enter')
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toBeFocused()
+    await page.keyboard.press('Shift+Tab') // back into the category group
+    await page.keyboard.press('ArrowRight')
+    await expect(p.locator('input[value="Vehicle"]')).toBeChecked()
+    await p.getByRole('textbox', { name: 'Where / What' }).focus()
+    await page.keyboard.type('Petrol')
+    await page.keyboard.press('Enter')
+    await expect(p.getByRole('listitem').first()).toContainText('Vehicle')
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toBeFocused() // ready for the next one
+
+    await page.getByRole('tab', { name: 'Expenses' }).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('tab', { name: 'Study' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Study' })).toBeFocused()
+  })
+
+  test('focus is visible on chips, buttons and tabs', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'desktop keyboard')
+    await start(page)
+    await expect(panel(page, 'expenses').getByRole('textbox', { name: 'Amount' })).toBeFocused()
+    // Tab through the page and record the focus indicator of each control we care about.
+    const seen: Record<string, string> = {}
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      const info = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement
+        // Category radios are visually hidden; their styled label (next sibling) shows focus.
+        const shown = el.matches('input[type=radio]') ? (el.nextElementSibling as HTMLElement) : el
+        const style = getComputedStyle(shown)
+        return { key: el.getAttribute('role') ?? el.getAttribute('type') ?? el.tagName, outline: style.outlineStyle }
+      })
+      seen[info.key] ??= info.outline
+    }
+    expect(Object.keys(seen)).toEqual(expect.arrayContaining(['radio', 'tab']))
+    expect(seen.radio).not.toBe('none')
+    expect(seen.tab).not.toBe('none')
+  })
+
+  for (const screen of ['connect', 'expenses', 'study'] as const) {
+    test(`no serious accessibility violations: ${screen}`, async ({ page }) => {
+      // Measure settled colours, not mid-fade-in (the app shortens animations under reduced motion).
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await start(page, { signedIn: screen !== 'connect' })
+      if (screen !== 'connect') await addExpense(page, '10', 'Food', 'Tea')
+      if (screen === 'study') {
+        await openTab(page, 'Study')
+        await addSession(page, 'React', '45m')
+      }
+      const results = await new AxeBuilder({ page }).analyze()
+      const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    })
+  }
+})
+
+test.describe('PWA', () => {
+  test('manifest, icons, service worker and reminder file are served', async ({ request }) => {
+    const manifest = await (await request.get('/manifest.webmanifest')).json()
+    expect(manifest).toMatchObject({ name: 'Daybook', short_name: 'Daybook', display: 'standalone', start_url: '/' })
+    for (const icon of manifest.icons as { src: string; type: string }[]) {
+      const res = await request.get(icon.src)
+      expect(res.ok(), icon.src).toBe(true)
+      expect(res.headers()['content-type']).toContain(icon.type.split('+')[0])
+    }
+    for (const path of ['/icons/apple-touch-icon.png', '/icons/favicon-32.png', '/sw.js']) {
+      expect((await request.get(path)).ok(), path).toBe(true)
+    }
+    const ics = await (await request.get('/daybook-reminder.ics')).text()
+    expect(ics).toContain('RRULE:FREQ=DAILY')
+    expect(ics).toContain('DTSTART:20260101T230000')
+    expect(ics).toContain('BEGIN:VALARM')
+  })
+
+  test('head tags for iOS', async ({ page }) => {
+    await start(page, { signedIn: false })
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icons/apple-touch-icon.png')
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest')
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/)
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Daybook')
+  })
+})

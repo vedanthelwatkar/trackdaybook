@@ -1,0 +1,163 @@
+/**
+ * MyTracker.xlsx, edited entirely in the browser with SheetJS.
+ *
+ * Reads: fetch the file's eTag; reuse the cached bytes when it hasn't changed, otherwise download.
+ * Writes (`transact`): download the latest version, apply the change to it, upload with
+ * If-Match: <eTag>. If someone else saved in between (412), start over from their version.
+ */
+import type { WorkBook, WorkSheet } from 'xlsx'
+import { currentVersion, downloadVersion, forgetFile, uploadIfUnchanged } from './driveFile'
+import { GraphError, isGraphError } from './graphClient'
+import type { Row, RowPatch, SheetData } from './sheets'
+
+type XLSXModule = typeof import('xlsx')
+let xlsxModule: Promise<XLSXModule> | null = null
+// Loaded on demand so the app shell renders before the spreadsheet library arrives.
+const loadXLSX = () => (xlsxModule ??= import('xlsx'))
+
+export class Book {
+  private readonly X: XLSXModule
+  private readonly wb: WorkBook
+
+  constructor(X: XLSXModule, wb: WorkBook) {
+    this.X = X
+    this.wb = wb
+  }
+
+  /** The sheet's used range as rows, or null if there's no such sheet. */
+  read(name: string): SheetData | null {
+    const ws = this.wb.Sheets[name]
+    if (!ws) return null
+    if (!ws['!ref']) return { rows: [], startRow: 1 }
+    const range = this.X.utils.decode_range(ws['!ref'])
+    const rows: Row[] = []
+    // Columns are read from A so row arrays line up with the fixed column layout.
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      const row: Row = []
+      for (let c = 0; c <= range.e.c; c++) {
+        const cell = ws[this.X.utils.encode_cell({ r, c })] as { v?: unknown } | undefined
+        const v = cell?.v
+        row.push(typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : '')
+      }
+      rows.push(row)
+    }
+    const blank = rows.every((row) => row.every((c) => c === ''))
+    return blank ? { rows: [], startRow: 1 } : { rows, startRow: range.s.r + 1 }
+  }
+
+  /** Returns the sheet, creating it (with the header row) if it doesn't exist or is empty. */
+  ensureSheet(name: string, headers: string[]): SheetData {
+    if (!this.wb.Sheets[name]) this.X.utils.book_append_sheet(this.wb, this.X.utils.aoa_to_sheet([]), name)
+    const data = this.read(name)!
+    if (data.rows.length > 0) return data
+    this.writeRow(name, 1, headers)
+    return { rows: [headers], startRow: 1 }
+  }
+
+  /** Writes the non-null cells of one row; everything else in the workbook is left as it was. */
+  writeRow(name: string, rowNumber: number, patch: RowPatch, existing: Row = []): Row {
+    const ws = this.wb.Sheets[name] as WorkSheet
+    const { utils } = this.X
+    patch.forEach((v, c) => {
+      if (v === null) return
+      const addr = utils.encode_cell({ r: rowNumber - 1, c })
+      ws[addr] = typeof v === 'number' ? { t: 'n', v } : typeof v === 'boolean' ? { t: 'b', v } : { t: 's', v }
+    })
+    const range = ws['!ref'] ? utils.decode_range(ws['!ref']) : { s: { r: rowNumber - 1, c: 0 }, e: { r: rowNumber - 1, c: 0 } }
+    range.s.r = Math.min(range.s.r, rowNumber - 1)
+    range.e.r = Math.max(range.e.r, rowNumber - 1)
+    range.s.c = Math.min(range.s.c, 0)
+    range.e.c = Math.max(range.e.c, patch.length - 1)
+    ws['!ref'] = utils.encode_range(range)
+    return patch.map((v, i) => (v === null ? (existing[i] ?? '') : v))
+  }
+
+  toBytes(): ArrayBuffer {
+    return this.X.write(this.wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
+  }
+}
+
+/** Every .xlsx is a ZIP archive ("PK\x03\x04"). SheetJS would happily parse other files as CSV
+ * and we'd then upload a converted workbook over them — so refuse anything else up front. */
+const isZip = (bytes: ArrayBuffer) => {
+  const b = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength))
+  return b.length === 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04
+}
+
+async function parse(bytes: ArrayBuffer): Promise<Book> {
+  if (!isZip(bytes)) {
+    throw new GraphError('data', "MyTracker.xlsx couldn't be opened as an Excel workbook. Nothing was changed.")
+  }
+  const X = await loadXLSX()
+  try {
+    // cellStyles keeps what SheetJS can round-trip (column widths, hidden rows); formulas are kept by default.
+    return new Book(X, X.read(bytes, { type: 'array', cellStyles: true, cellNF: true }))
+  } catch (e) {
+    console.error('[workbook] parse failed', e)
+    throw new GraphError('data', "MyTracker.xlsx couldn't be opened as an Excel workbook. Nothing was changed.")
+  }
+}
+
+let cache: { eTag: string; bytes: ArrayBuffer } | null = null
+let inflight: Promise<{ eTag: string; bytes: ArrayBuffer }> | null = null
+
+/** The latest file bytes + eTag. One metadata call; the download is skipped when the eTag is unchanged. */
+function latest(): Promise<{ eTag: string; bytes: ArrayBuffer }> {
+  inflight ??= (async () => {
+    const version = await currentVersion()
+    if (cache?.eTag === version.eTag) return cache
+    const bytes = await downloadVersion(version)
+    cache = { eTag: version.eTag, bytes }
+    return cache
+  })().finally(() => (inflight = null))
+  return inflight
+}
+
+/** Read-only view of the latest workbook (both tabs loading at once share one fetch). */
+export async function readBook(): Promise<Book> {
+  return parse((await latest()).bytes)
+}
+
+const MAX_ATTEMPTS = 3
+
+/**
+ * Applies `change` to the latest version of the workbook and uploads it, guarded by If-Match.
+ * `change` must be a pure function of the book it's given: on a conflict it runs again on the
+ * newer version. It returns `changed: false` when there's nothing to write (e.g. already saved).
+ */
+export async function transact<T>(change: (book: Book) => { result: T; changed: boolean }): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const { eTag, bytes } = await latest()
+    const book = await parse(bytes)
+    const { result, changed } = change(book)
+    if (!changed) return result
+
+    const next = book.toBytes()
+    try {
+      const newETag = await uploadIfUnchanged(next, eTag)
+      cache = { eTag: newETag, bytes: next }
+      return result
+    } catch (e) {
+      if (!isGraphError(e, 'conflict')) throw e
+      cache = null // someone else saved first: re-read their version and re-apply
+      if (attempt >= MAX_ATTEMPTS) {
+        throw new GraphError('conflict', 'MyTracker.xlsx kept changing while saving. Try again in a moment.', 412)
+      }
+    }
+  }
+}
+
+/** Runs write operations one at a time so two quick submissions can't race each other. */
+let queue: Promise<unknown> = Promise.resolve()
+export function serialized<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task)
+  queue = run.catch(() => undefined)
+  return run
+}
+
+/** Forget cached file state (sign-out, or tests simulating a fresh page load). */
+export function forgetWorkbook() {
+  cache = null
+  forgetFile()
+}
+
