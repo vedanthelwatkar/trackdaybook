@@ -30,12 +30,12 @@ export function useSubmit(noun: string, onAuthLost: () => void) {
       } catch (e) {
         setState('idle')
         if (isGraphError(e, 'auth')) {
-          setError('Microsoft access expired. Sign in again to continue — your entry is still here.')
+          setError('Microsoft access expired. Sign in again to continue. Your entry is still here.')
           onAuthLost()
         } else if (isGraphError(e, 'data')) {
           setError(`${describeError(e)} Your entry is still here.`)
         } else {
-          setError(`Couldn't save that ${noun}. ${describeError(e)} Your entry is still here — try again.`)
+          setError(`Couldn't save that ${noun}. ${describeError(e)} Your entry is still here, so try again.`)
         }
         return false
       } finally {

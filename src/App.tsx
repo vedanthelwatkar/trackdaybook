@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { BookOpenText, CircleNotch, Wallet } from '@phosphor-icons/react'
+import { BookOpenText, CircleNotch, Moon, Sun, Wallet } from '@phosphor-icons/react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { ConnectScreen } from './components/ConnectScreen'
 import { LogoMark } from './components/Logo'
@@ -7,6 +7,7 @@ import { ExpensesView } from './components/ExpensesView'
 import { StudyView } from './components/StudyView'
 import { useToday } from './hooks/useToday'
 import { longDate } from './lib/dates'
+import { applyTheme, currentTheme, type Theme } from './lib/theme'
 import { describeAuthError, type Auth } from './services/auth'
 import { forgetWorkbook } from './services/workbook'
 
@@ -81,13 +82,19 @@ interface ShellProps {
 
 function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: ShellProps) {
   const [tab, setTab] = useState<Tab>('expenses')
-  // Which panel should move focus into its first field. Set on first open and on click/tap —
+  // Which panel should move focus into its first field. Set on first open and on click/tap,
   // not when arrowing through the tabs, where focus must stay on the tab list.
-  const [focusRequest, setFocusRequest] = useState<{ tab: Tab; n: number }>({ tab: 'expenses', n: 1 })
+  const [focusRequest, setFocusRequest] = useState<{ tab: Tab; n: number }>({
+    tab: 'expenses',
+    n: 1,
+  })
   const day = useToday()
   const [y, m, d] = [day.slice(6), day.slice(3, 5), day.slice(0, 2)].map(Number)
   const dateLabel = longDate(new Date(y!, m! - 1, d!))
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ expenses: null, study: null })
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
+    expenses: null,
+    study: null,
+  })
 
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   const onTabKey = (e: ReactKeyboardEvent) => {
@@ -103,7 +110,10 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
         <TopBar account={account} expired={sessionExpired} onSignOut={onSignOut} />
 
         {sessionExpired && (
-          <div role="alert" className="animate-rise mb-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 text-sm">
+          <div
+            role="alert"
+            className="animate-rise mb-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 text-sm"
+          >
             <span className="text-ink-soft">Your Microsoft session expired.</span>
             <button type="button" onClick={onReconnect} className="shrink-0 font-medium text-accent underline underline-offset-4">
               Reconnect
@@ -113,14 +123,7 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
 
         <main>
           {TABS.map(({ id }) => (
-            <section
-              key={id}
-              id={`panel-${id}`}
-              role="tabpanel"
-              aria-labelledby={`tab-${id}`}
-              hidden={tab !== id}
-              className="animate-rise"
-            >
+            <section key={id} id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`} hidden={tab !== id} className="animate-rise">
               {id === 'expenses' ? (
                 <ExpensesView
                   focusToken={focusRequest.tab === id ? focusRequest.n : 0}
@@ -209,36 +212,56 @@ function TopBar({ account, expired, onSignOut }: { account: AccountInfo; expired
           Day<em className="text-accent">book</em>
         </span>
       </p>
-      <div ref={ref} className="relative">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-haspopup="true"
-          onClick={() => setOpen((o) => !o)}
-          className="flex h-9 items-center gap-2 rounded-full border border-line bg-card/60 pr-3.5 pl-3 text-xs text-ink-soft transition-colors hover:border-line-strong active:scale-[0.97]"
-        >
-          <span className={`size-1.5 rounded-full ${expired ? 'bg-danger' : 'bg-[#4f8a5b]'}`} aria-hidden />
-          {expired ? 'Disconnected' : 'Connected'}
-        </button>
-        {open && (
-          <div className="animate-rise absolute top-full right-0 z-30 mt-2 w-64 rounded-xl border border-line bg-card p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.3)]">
-            <p className="truncate px-3 pt-2 pb-2.5 text-xs text-muted">{account.username || account.name}</p>
-            <a
-              href="/daybook-reminder.ics"
-              className="block rounded-lg px-3 py-2.5 text-sm text-ink transition-colors hover:bg-paper"
-            >
-              Add 11 PM reminder to Calendar
-            </a>
-            <button
-              type="button"
-              onClick={() => void onSignOut()}
-              className="w-full rounded-lg px-3 py-2.5 text-left text-sm text-ink transition-colors hover:bg-paper"
-            >
-              Disconnect Microsoft
-            </button>
-          </div>
-        )}
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <div ref={ref} className="relative">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-haspopup="true"
+            onClick={() => setOpen((o) => !o)}
+            className="flex h-9 items-center gap-2 rounded-full border border-line bg-card/60 pr-3.5 pl-3 text-xs text-ink-soft transition-colors hover:border-line-strong active:scale-[0.97]"
+          >
+            <span className={`size-1.5 rounded-full ${expired ? 'bg-danger' : 'bg-[#4f8a5b]'}`} aria-hidden />
+            {expired ? 'Disconnected' : 'Connected'}
+          </button>
+          {open && (
+            <div className="animate-rise absolute top-full right-0 z-30 mt-2 w-64 rounded-xl border border-line bg-card p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.3)]">
+              <p className="truncate px-3 pt-2 pb-2.5 text-xs text-muted">{account.username || account.name}</p>
+              <a href="/daybook-reminder.ics" className="block rounded-lg px-3 py-2.5 text-sm text-ink transition-colors hover:bg-paper">
+                Add 11 PM reminder to Calendar
+              </a>
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="w-full rounded-lg px-3 py-2.5 text-left text-sm text-ink transition-colors hover:bg-paper"
+              >
+                Disconnect Microsoft
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
+  )
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<Theme>(currentTheme)
+  const dark = theme === 'dark'
+  return (
+    <button
+      type="button"
+      aria-label="Dark mode"
+      aria-pressed={dark}
+      onClick={() => {
+        const next = dark ? 'light' : 'dark'
+        applyTheme(next)
+        setTheme(next)
+      }}
+      className="grid size-9 place-items-center rounded-full border border-line bg-card/60 text-ink-soft transition-colors hover:border-line-strong active:scale-[0.95]"
+    >
+      {dark ? <Sun size={16} weight="bold" aria-hidden /> : <Moon size={16} weight="bold" aria-hidden />}
+    </button>
   )
 }

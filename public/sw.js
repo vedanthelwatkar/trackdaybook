@@ -1,5 +1,5 @@
 // Daybook service worker: makes the app shell load instantly and installable.
-// It never caches Microsoft sign-in or Graph (Excel) requests — those always go to the network,
+// It never caches Microsoft sign-in or Graph (Excel) requests; those always go to the network,
 // so data shown in the app is never a stale cached copy of the workbook.
 const CACHE = 'daybook-shell-v1'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/apple-touch-icon.png', '/icons/icon-192.png']

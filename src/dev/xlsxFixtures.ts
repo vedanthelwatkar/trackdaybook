@@ -1,4 +1,4 @@
-/** Build and read .xlsx bytes from plain arrays — for tests and mock mode only. */
+/** Build and read .xlsx bytes from plain arrays, for tests and mock mode only. */
 import * as XLSX from 'xlsx'
 import { fromBase64, toBase64 } from './fakeGraph'
 

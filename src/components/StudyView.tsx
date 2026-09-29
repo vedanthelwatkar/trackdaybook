@@ -85,7 +85,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
         </BigFigure>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.topicsInvalid && (
-          <ErrorNote message="Today's Excel data couldn't be read because the Topics cell contains invalid JSON. Fix that cell in Excel — Daybook won't overwrite it." />
+          <ErrorNote message="Today's Excel data couldn't be read because the Topics cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
         )}
       </TodayHeading>
 

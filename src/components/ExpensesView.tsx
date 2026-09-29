@@ -1,12 +1,22 @@
 import { useEffect, useRef, type FormEvent } from 'react'
-import { Receipt } from '@phosphor-icons/react'
+import { CaretDown, Receipt } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDraft } from '../hooks/useDraft'
 import { useSubmit } from '../hooks/useSubmit'
 import { formatAmountInput, formatINR, parseAmount } from '../lib/money'
 import { describeError } from '../services/graphClient'
-import { addExpense, CATEGORIES, loadExpenses, type Category } from '../services/expenses'
+import {
+  addExpense,
+  CATEGORIES,
+  loadExpenses,
+  PAYMENT_METHODS,
+  paymentLabel,
+  UPI_APPS,
+  type Category,
+  type PaymentMethod,
+  type UpiApp,
+} from '../services/expenses'
 import {
   AnimatedNumber,
   BigFigure,
@@ -33,11 +43,21 @@ interface Draft {
   amount: string
   category: Category
   item: string
-  /** Idempotency id of the entry being saved. Kept with the draft (sessionStorage) so a retry —
-   * even after a sign-in redirect — can never record the same expense twice. */
+  payment: PaymentMethod
+  upiApp: UpiApp
+  /** Idempotency id of the entry being saved. Kept with the draft (sessionStorage) so a retry,
+   * even after a sign-in redirect, can never record the same expense twice. */
   id?: string
 }
-const EMPTY: Draft = { amount: '', category: 'Food', item: '' }
+const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay' }
+
+/** Shorter pill text; the full name is what's stored in Excel. */
+const PAYMENT_PILL: Record<PaymentMethod, string> = {
+  'Mastercard Credit Card': 'Mastercard',
+  'RuPay Credit Card': 'RuPay',
+  UPI: 'UPI',
+  Cash: 'Cash',
+}
 
 export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const { data, setData, error: loadError, loading, retry } = useDayData(loadExpenses, day, onAuthLost)
@@ -68,10 +88,20 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
     const id = draft.id ?? crypto.randomUUID()
     setDraft((d) => ({ ...d, id }))
     const saved = await submit.run(async () => {
-      setData(await addExpense({ id, amount, category: draft.category, item: draft.item }))
+      setData(
+        await addExpense({
+          id,
+          amount,
+          category: draft.category,
+          item: draft.item,
+          payment: draft.payment,
+          upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
+        }),
+      )
     })
     if (saved) {
-      setDraft(EMPTY)
+      // Most expenses are paid the same way, so keep the payment choice for the next one.
+      setDraft({ ...EMPTY, payment: draft.payment, upiApp: draft.upiApp })
       focusAfterSave(amountRef.current)
     }
   }
@@ -84,15 +114,9 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         <BigFigure label="spent today" loading={loading}>
           <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
         </BigFigure>
-        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-3 text-sm">
-          <span className="text-muted">This month</span>
-          <span className="font-medium tabular" data-testid="month-total">
-            <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
-          </span>
-        </div>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.detailsInvalid && (
-          <ErrorNote message="Today's Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel — Daybook won't overwrite it." />
+          <ErrorNote message="Today's Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
         )}
       </TodayHeading>
 
@@ -142,7 +166,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
 
           <fieldset>
             <legend className="eyebrow mb-2">Category</legend>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {CATEGORIES.map((c) => (
                 <label key={c} className="relative cursor-pointer">
                   <input
@@ -153,13 +177,62 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
                     onChange={() => update({ category: c })}
                     className="peer sr-only"
                   />
-                  <span className="flex h-10 items-center rounded-full border border-line px-3.5 text-sm text-ink-soft transition-[background-color,border-color,color,transform] duration-200 ease-out-soft select-none peer-checked:border-ink peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent hover:border-line-strong active:scale-95">
+                  <span className={pillClass}>
                     {c}
                   </span>
                 </label>
               ))}
             </div>
           </fieldset>
+
+          <div role="radiogroup" aria-labelledby="paid-with">
+            <div className="mb-2 flex h-7 items-center justify-between gap-3">
+              <span id="paid-with" className="eyebrow">
+                Paid with
+              </span>
+              {draft.payment === 'UPI' && (
+                <div className="animate-rise relative">
+                  <select
+                    aria-label="UPI app"
+                    name="upiApp"
+                    value={draft.upiApp}
+                    onChange={(e) => update({ upiApp: e.target.value as UpiApp })}
+                    className="h-7 cursor-pointer appearance-none rounded-full border border-line bg-paper/60 pr-7 pl-3 text-[13px] text-ink transition-colors hover:border-line-strong focus:border-ink focus:outline-none"
+                  >
+                    {UPI_APPS.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                  <CaretDown
+                    size={12}
+                    weight="bold"
+                    className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted"
+                    aria-hidden
+                  />
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PAYMENT_METHODS.map((m) => (
+                <label key={m} className="relative cursor-pointer">
+                  <input
+                    type="radio"
+                    name="payment"
+                    value={m}
+                    aria-label={m}
+                    checked={draft.payment === m}
+                    onChange={() => update({ payment: m })}
+                    className="peer sr-only"
+                  />
+                  <span className={pillClass} aria-hidden>
+                    {PAYMENT_PILL[m]}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
 
           <div>
             <FieldLabel htmlFor="item">Where / What</FieldLabel>
@@ -185,6 +258,13 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
         </form>
       </Card>
 
+      <div className="animate-rise flex items-baseline justify-between border-y border-line py-3 text-sm [animation-delay:90ms]">
+        <span className="text-muted">This month</span>
+        <span className="font-medium tabular" data-testid="month-total">
+          <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
+        </span>
+      </div>
+
       <section aria-labelledby="expense-activity" className="animate-rise [animation-delay:120ms]">
         <SectionTitle aside={entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : undefined}>
           <span id="expense-activity">Today’s activity</span>
@@ -206,10 +286,16 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
               >
                 <div className="min-w-0">
                   <p className="truncate text-[15px] text-ink">{e.item || e.category}</p>
-                  <p className="mt-0.5 flex items-center gap-2 text-[13px] text-muted">
-                    <span>{e.category}</span>
-                    <span className="size-0.5 rounded-full bg-faint" aria-hidden />
-                    <span className="font-mono text-xs tabular">{e.time}</span>
+                  <p className="mt-0.5 flex min-w-0 items-center gap-2 text-[13px] text-muted">
+                    <span className="shrink-0">{e.category}</span>
+                    <span className="size-0.5 shrink-0 rounded-full bg-faint" aria-hidden />
+                    {paymentLabel(e) && (
+                      <>
+                        <span className="truncate">{paymentLabel(e)}</span>
+                        <span className="size-0.5 shrink-0 rounded-full bg-faint" aria-hidden />
+                      </>
+                    )}
+                    <span className="shrink-0 font-mono text-xs tabular">{e.time}</span>
                   </p>
                 </div>
                 <p className="shrink-0 font-serif text-[22px] tracking-[-0.01em] tabular">{formatINR(Number(e.amount) || 0)}</p>
@@ -221,3 +307,6 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
     </div>
   )
 }
+
+const pillClass =
+  'flex h-8 items-center rounded-full border border-line px-3 text-[13px] text-ink-soft transition-[background-color,border-color,color,transform] duration-200 ease-out-soft select-none peer-checked:border-ink peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent hover:border-line-strong active:scale-95'

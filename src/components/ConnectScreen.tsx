@@ -42,7 +42,7 @@ export function ConnectScreen({ onConnect, error, configError }: Props) {
         <div>
           <p className="mb-4 text-sm leading-relaxed text-muted">
             Everything is written to <span className="font-mono text-[13px] text-ink-soft">{WORKBOOK_LABEL}</span> in your
-            OneDrive — one row per day, one sheet per month. Nothing is stored anywhere else.
+            OneDrive: one row per day, one sheet per month. Nothing is stored anywhere else.
           </p>
           <button
             type="button"

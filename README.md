@@ -18,7 +18,7 @@ It has exactly two screens, **Expenses** and **Study**. The date and time of eve
 ```bash
 npm install
 cp .env.example .env        # fill in the values below
-npm run dev                 # http://localhost:5173 — real Microsoft sign-in
+npm run dev                 # http://localhost:5173 (real Microsoft sign-in)
 npm run dev:mock            # no Microsoft account needed (fake sign-in + fake OneDrive file)
 ```
 
@@ -84,7 +84,9 @@ One sheet pair per month, created automatically the first time you save in that 
 | ---------- | ---- | ------- | ------- | -------------- | -------- | ---------- | --------- | ----- | ----- | ------- |
 | 30/09/2026 | 550  | 500     | 0       | 420            | 1200     | 0          | 0         | 100   | 2770  | `[…]`   |
 
-`Details` is a JSON array: `[{ "id": "…", "item": "McDonald's", "amount": 200, "category": "Food", "time": "14:20" }, …]`
+`Details` is a JSON array: `[{ "id": "…", "item": "McDonald's", "amount": 200, "category": "Food", "payment": "UPI", "upiApp": "GPay", "time": "14:20" }, …]`
+
+`payment` is one of `Mastercard Credit Card`, `RuPay Credit Card`, `UPI`, `Cash`. `upiApp` (BHIM, GPay, MobiKwik, Amazon Pay, Navi, Paytm) is only present for UPI. Entries saved before payment methods existed simply have no `payment`.
 
 **Study:** one row per day.
 

@@ -16,6 +16,12 @@ export const CATEGORIES = [
 ] as const
 export type Category = (typeof CATEGORIES)[number]
 
+export const PAYMENT_METHODS = ['Mastercard Credit Card', 'RuPay Credit Card', 'UPI', 'Cash'] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+export const UPI_APPS = ['BHIM', 'GPay', 'MobiKwik', 'Amazon Pay', 'Navi', 'Paytm'] as const
+export type UpiApp = (typeof UPI_APPS)[number]
+
 export const EXPENSE_HEADERS = ['Date', ...CATEGORIES, 'Total', 'Details']
 const TOTAL_COL = CATEGORIES.length + 1
 const DETAILS_COL = CATEGORIES.length + 2
@@ -26,6 +32,10 @@ export interface ExpenseEntry {
   item: string
   amount: number
   category: string
+  /** Missing on entries saved before payment methods existed. */
+  payment?: string
+  /** Only set when `payment` is UPI. */
+  upiApp?: string
   time: string
 }
 
@@ -35,7 +45,7 @@ export interface ExpenseSnapshot {
   todayTotal: number
   monthTotal: number
   entries: ExpenseEntry[]
-  /** Today's Details cell isn't valid JSON — entries can't be shown or added until it's fixed in Excel. */
+  /** Today's Details cell isn't valid JSON, so entries can't be shown or added until it's fixed in Excel. */
   detailsInvalid: boolean
 }
 
@@ -44,6 +54,14 @@ export interface NewExpense {
   amount: number
   category: Category
   item: string
+  payment: PaymentMethod
+  upiApp?: UpiApp
+}
+
+/** "UPI · GPay", "Cash", or '' for entries saved before payment methods existed. */
+export function paymentLabel(e: Pick<ExpenseEntry, 'payment' | 'upiApp'>): string {
+  if (!e.payment) return ''
+  return e.payment === 'UPI' && e.upiApp ? `UPI · ${e.upiApp}` : e.payment
 }
 
 /** Turns whatever is in the Details JSON into displayable entries, skipping anything unrecognisable. */
@@ -53,6 +71,8 @@ function toEntries(items: unknown[]): ExpenseEntry[] {
     item: typeof x.item === 'string' ? x.item : '',
     amount: typeof x.amount === 'number' ? x.amount : (readNumber(x.amount as string) ?? 0),
     category: typeof x.category === 'string' ? x.category : '',
+    payment: typeof x.payment === 'string' ? x.payment : undefined,
+    upiApp: typeof x.upiApp === 'string' ? x.upiApp : undefined,
     time: typeof x.time === 'string' ? x.time : '',
   }))
 }
@@ -112,9 +132,17 @@ export async function loadExpenses(now = new Date()): Promise<ExpenseSnapshot> {
 export function addExpense(input: NewExpense, now = new Date()): Promise<ExpenseSnapshot> {
   const name = sheetName('Expenses', now)
   const day = dayKey(now)
-  const entry = { id: input.id, item: input.item.trim(), amount: input.amount, category: input.category, time: timeOfDay(now) }
+  const entry: ExpenseEntry & { category: Category } = {
+    id: input.id,
+    item: input.item.trim(),
+    amount: input.amount,
+    category: input.category,
+    payment: input.payment,
+    ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
+    time: timeOfDay(now),
+  }
 
-  // The change is always computed from the workbook as downloaded right now — never from UI state —
+  // The change is always computed from the workbook as downloaded right now (never from UI state),
   // and re-computed from the newer version if the upload's If-Match check fails.
   return serialized(() =>
     transact((book) => {

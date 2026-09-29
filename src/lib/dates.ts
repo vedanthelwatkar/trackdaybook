@@ -2,7 +2,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** "30/09/2026" — the value stored in the Date column. Always local time. */
+/** "30/09/2026": the value stored in the Date column. Always local time. */
 export function dayKey(now: Date): string {
   return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`
 }
@@ -12,7 +12,7 @@ export function timeOfDay(now: Date): string {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
 
-/** "Sep 2026" — month prefix for sheet names. Fixed English so it never depends on locale. */
+/** "Sep 2026": month prefix for sheet names. Fixed English so it never depends on locale. */
 export function monthLabel(now: Date): string {
   return `${MONTHS[now.getMonth()]} ${now.getFullYear()}`
 }

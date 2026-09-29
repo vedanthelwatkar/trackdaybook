@@ -1,7 +1,7 @@
 /**
  * The workbook as a OneDrive file (DriveItem): read metadata, download bytes, and replace the
  * content guarded by If-Match so a newer version is never overwritten by accident.
- * Works for personal OneDrive with the delegated Files.ReadWrite permission — no Excel API needed.
+ * Works for personal OneDrive with the delegated Files.ReadWrite permission; no Excel API needed.
  */
 import { fileTarget } from './config'
 import { download, graph, GraphError, isGraphError } from './graphClient'

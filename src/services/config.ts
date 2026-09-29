@@ -1,5 +1,5 @@
 /**
- * Which OneDrive file is the workbook. Both IDs come from `.env` — they identify your file, so
+ * Which OneDrive file is the workbook. Both IDs come from `.env`; they identify your file, so
  * they're configuration, not code. See README → "Finding your drive and item IDs".
  */
 let target = {

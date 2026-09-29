@@ -78,7 +78,7 @@ export class Book {
 }
 
 /** Every .xlsx is a ZIP archive ("PK\x03\x04"). SheetJS would happily parse other files as CSV
- * and we'd then upload a converted workbook over them — so refuse anything else up front. */
+ * and we'd then upload a converted workbook over them, so refuse anything else up front. */
 const isZip = (bytes: ArrayBuffer) => {
   const b = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength))
   return b.length === 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04

@@ -3,8 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#F5F3EE" />
-    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f5f3ee" />
+    <script>
+      // Apply the saved theme (or the system one) before first paint, so dark mode never flashes light.
+      try {
+        var t = localStorage.getItem('daybook:theme')
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#151412')
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="What did you spend? What did you study? A small daily log kept in your own Excel workbook." />
 
     <link rel="manifest" href="/manifest.webmanifest" />

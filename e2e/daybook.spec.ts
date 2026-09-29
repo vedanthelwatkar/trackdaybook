@@ -115,6 +115,57 @@ test.describe('expenses', () => {
     await addExpense(page, '40', 'Utilities', '')
     await expect(panel(page, 'expenses').getByRole('listitem').first()).toContainText('Utilities')
   })
+
+  test('payment method: UPI app dropdown only for UPI; the choice is saved and kept for the next entry', async ({ page }) => {
+    await start(page)
+    const p = panel(page, 'expenses')
+    const upiApp = p.getByRole('combobox', { name: 'UPI app' })
+    await expect(p.getByRole('radio', { name: 'UPI' })).toBeChecked() // default
+    await expect(upiApp).toHaveValue('GPay')
+
+    await p.getByRole('radio', { name: 'RuPay Credit Card' }).check({ force: true })
+    await expect(upiApp).toBeHidden()
+    await addExpense(page, '900', 'Shopping', 'Shoes')
+    await expect(p.getByRole('radio', { name: 'RuPay Credit Card' })).toBeChecked() // kept after saving
+
+    await p.getByRole('radio', { name: 'UPI' }).check({ force: true })
+    await upiApp.selectOption('Paytm')
+    await addExpense(page, '60', 'Food', 'Chai')
+    await expect(p.getByRole('listitem').first()).toContainText('UPI · Paytm')
+    await expect(p.getByRole('listitem').nth(1)).toContainText('RuPay Credit Card')
+
+    const now = new Date()
+    const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![10]))
+    expect(details[0]).toMatchObject({ item: 'Shoes', payment: 'RuPay Credit Card' })
+    expect(details[0]).not.toHaveProperty('upiApp')
+    expect(details[1]).toMatchObject({ item: 'Chai', payment: 'UPI', upiApp: 'Paytm' })
+  })
+})
+
+test.describe('dark mode', () => {
+  test('toggle switches the whole app and is remembered after reload', async ({ page }) => {
+    await start(page)
+    const toggle = page.getByRole('button', { name: 'Dark mode' })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await toggle.click()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    expect(await bg()).toBe('rgb(21, 20, 18)')
+    await page.reload()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await expect(page.getByRole('button', { name: 'Dark mode' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Dark mode' }).click()
+    expect(await bg()).toBe('rgb(245, 243, 238)')
+  })
+
+  test('has no accessibility violations in dark mode', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => localStorage.setItem('daybook:theme', 'dark'))
+    await start(page)
+    await addExpense(page, '120', 'Food', 'Chai')
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(results.violations).toEqual([])
+  })
 })
 
 test.describe('study', () => {
@@ -211,7 +262,7 @@ test.describe('failures never lose input', () => {
     await fake.failNext(page, 0)
     await p.getByRole('button', { name: 'Add expense' }).click()
     await expect(p.getByRole('alert')).toContainText("Couldn't save that expense. Couldn't reach Excel.")
-    await expect(p.getByRole('alert')).toContainText('Your entry is still here — try again.')
+    await expect(p.getByRole('alert')).toContainText('Your entry is still here, so try again.')
     await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('500')
     await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('Dinner')
     await expect(todayTotal(page, 'expenses')).toHaveText('₹0') // no pretend success
@@ -459,7 +510,7 @@ test.describe('keyboard and accessibility', () => {
     await page.keyboard.type('450')
     await page.keyboard.press('Enter')
     await expect(p.getByRole('textbox', { name: 'Where / What' })).toBeFocused()
-    await page.keyboard.press('Shift+Tab') // back into the category group
+    await p.locator('input[value="Food"]').focus() // the category group
     await page.keyboard.press('ArrowRight')
     await expect(p.locator('input[value="Vehicle"]')).toBeChecked()
     await p.getByRole('textbox', { name: 'Where / What' }).focus()

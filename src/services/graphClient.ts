@@ -1,7 +1,7 @@
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0'
 
 export type GraphErrorKind =
-  | 'auth' // token missing/expired — user must reconnect
+  | 'auth' // token missing/expired; user must reconnect
   | 'forbidden' // permission denied
   | 'notFound'
   | 'network' // offline / request never reached Graph

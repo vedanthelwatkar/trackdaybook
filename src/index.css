@@ -21,6 +21,28 @@
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Dark theme: same roles, night palette. Toggled by the .dark class on <html> (see lib/theme.ts). */
+:root {
+  color-scheme: light;
+  --logo-edge: transparent;
+}
+:root.dark {
+  color-scheme: dark;
+  --logo-edge: #3a3732; /* the dark logo tile would otherwise vanish into the page */
+  --color-paper: #151412;
+  --color-card: #1e1d1a;
+  --color-ink: #eeebe4;
+  --color-ink-soft: #cdc8be;
+  --color-muted: #a29d93;
+  --color-faint: #6c6861;
+  --color-line: #2d2b27;
+  --color-line-strong: #403d37;
+  --color-accent: #e27d52;
+  --color-accent-soft: #3b261c;
+  --color-danger: #f0907e;
+  --color-danger-soft: #37201b;
+}
+
 @layer base {
   html {
     background: var(--color-paper);
