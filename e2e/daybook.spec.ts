@@ -248,10 +248,16 @@ test.describe('study', () => {
     await duration.fill('')
     await expect(button).toBeDisabled()
 
-    // Quick buttons fill the field and show as pressed.
-    await p.getByRole('button', { name: '1h 30m' }).click()
-    await expect(duration).toHaveValue('1h 30m')
-    await expect(p.getByRole('button', { name: '1h 30m' })).toHaveAttribute('aria-pressed', 'true')
+    // Quick buttons fill the field and show as pressed; a second tap clears it.
+    const preset = p.getByRole('button', { name: '1.5h' })
+    await preset.click()
+    await expect(duration).toHaveValue('1.5h')
+    await expect(p.getByText('= 90 min')).toBeVisible()
+    await expect(preset).toHaveAttribute('aria-pressed', 'true')
+    await preset.click()
+    await expect(duration).toHaveValue('')
+    await expect(preset).toHaveAttribute('aria-pressed', 'false')
+    await preset.click()
 
     // Topic is required.
     await expect(button).toBeDisabled()
