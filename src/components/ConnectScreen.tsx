@@ -14,11 +14,11 @@ export function ConnectScreen({ onConnect, error, configError }: Props) {
   const [pending, setPending] = useState(false)
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-6 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between gap-14 px-6 pt-[max(3.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <div className="animate-rise">
         <LogoMark size={56} className="mb-8 rounded-[14px] shadow-[0_18px_40px_-18px_rgba(28,27,24,0.45)]" />
         <p className="eyebrow">A small daily log</p>
-        <h1 className="mt-5 font-serif text-[clamp(4rem,22vw,6rem)] leading-[0.9] tracking-[-0.04em]">
+        <h1 className="mt-5 font-serif text-[clamp(4rem,22vw,6rem)] pb-[0.12em] leading-[0.9] tracking-[-0.04em]">
           Day<em className="text-accent">book</em>
         </h1>
       </div>
@@ -55,7 +55,7 @@ export function ConnectScreen({ onConnect, error, configError }: Props) {
                 setPending(false)
               }
             }}
-            className="group flex h-14 w-full items-center justify-between rounded-xl bg-ink px-5 text-[15px] font-medium text-paper transition-[transform,background-color,opacity] duration-200 hover:bg-ink-soft active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40"
+            className="group flex h-14 w-full items-center justify-between rounded-xl bg-ink px-5 text-[15px] font-medium text-paper transition-[transform,background-color,opacity] duration-200 hover:bg-ink-soft active:scale-[0.985] disabled:cursor-not-allowed disabled:bg-line disabled:text-muted disabled:hover:bg-line disabled:active:scale-100"
           >
             <span className="flex items-center gap-3">
               <MicrosoftGlyph />
