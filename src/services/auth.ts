@@ -9,6 +9,41 @@ import { GraphError } from './graphClient'
 
 /** Delegated permission needed to download and replace MyTracker.xlsx in the user's OneDrive. */
 const SCOPES = ['Files.ReadWrite']
+/**
+ * MSAL encrypts its localStorage cache with a key kept in a session cookie. iOS drops that cookie
+ * whenever the home-screen app is closed or evicted, which silently wipes the sign-in several times
+ * a day. Keep a copy of the key next to the cache and put the cookie back before MSAL starts.
+ */
+const ENCRYPTION_COOKIE = 'msal.cache.encryption'
+const ENCRYPTION_BACKUP_KEY = 'daybook:msal-cache-key'
+
+function readCookie(name: string): string {
+  const prefix = `${encodeURIComponent(name)}=`
+  const hit = document.cookie.split(';').map((c) => c.trim()).find((c) => c.startsWith(prefix))
+  return hit ? decodeURIComponent(hit.slice(prefix.length)) : ''
+}
+
+function restoreEncryptionCookie() {
+  try {
+    const saved = localStorage.getItem(ENCRYPTION_BACKUP_KEY)
+    if (saved && !readCookie(ENCRYPTION_COOKIE)) {
+      // Same shape MSAL writes: a session cookie, Secure, SameSite=None.
+      document.cookie = `${encodeURIComponent(ENCRYPTION_COOKIE)}=${encodeURIComponent(saved)};path=/;SameSite=None;Secure;`
+    }
+  } catch {
+    /* no storage: MSAL just starts a fresh cache */
+  }
+}
+
+function backUpEncryptionCookie() {
+  try {
+    const current = readCookie(ENCRYPTION_COOKIE)
+    if (current) localStorage.setItem(ENCRYPTION_BACKUP_KEY, current)
+  } catch {
+    /* ignore */
+  }
+}
+
 /** When the last automatic renewal redirect started, so a failed one can't loop. */
 const RENEW_KEY = 'daybook:silent-renew-at'
 
@@ -71,7 +106,9 @@ export function createMsalAuth(): Auth {
     // Memoised: React StrictMode runs effects twice, and a redirect response must be handled once.
     init: () =>
       (initPromise ??= (async () => {
+        restoreEncryptionCookie()
         await msal.initialize()
+        backUpEncryptionCookie()
         let result: AuthenticationResult | null = null
         try {
           result = await msal.handleRedirectPromise()
