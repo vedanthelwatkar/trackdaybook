@@ -1,12 +1,16 @@
 import {
+  CacheLookupPolicy,
   InteractionRequiredAuthError,
   PublicClientApplication,
   type AccountInfo,
+  type AuthenticationResult,
 } from '@azure/msal-browser'
 import { GraphError } from './graphClient'
 
 /** Delegated permission needed to download and replace MyTracker.xlsx in the user's OneDrive. */
 const SCOPES = ['Files.ReadWrite']
+/** When the last automatic renewal redirect started, so a failed one can't loop. */
+const RENEW_KEY = 'daybook:silent-renew-at'
 
 export interface Auth {
   /** Completes a pending redirect (if any) and returns the remembered account. */
@@ -33,14 +37,52 @@ export function createMsalAuth(): Auth {
 
   const account = () => msal.getActiveAccount() ?? msal.getAllAccounts()[0] ?? null
 
+  const renewedRecently = () => {
+    try {
+      return Date.now() - (Number(sessionStorage.getItem(RENEW_KEY)) || 0) < 5 * 60_000
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * SPA refresh tokens expire after 24 hours, which Microsoft doesn't let apps change. When that has
+   * happened, bounce through Microsoft with prompt=none: while its own sign-in cookie is alive
+   * ("Stay signed in"), it comes straight back with fresh tokens and no screen to tap through.
+   */
+  async function renewIfExpired(acc: AccountInfo) {
+    try {
+      // Skip MSAL's hidden-iframe fallback: iOS blocks its cookies, so it would only add a delay.
+      await msal.acquireTokenSilent({ scopes: SCOPES, account: acc, cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken })
+    } catch (e) {
+      if (!(e instanceof InteractionRequiredAuthError)) return // offline etc.: getToken will report it
+      if (renewedRecently()) return
+      try {
+        sessionStorage.setItem(RENEW_KEY, String(Date.now()))
+      } catch {
+        return // no storage, no loop guard: leave it to the reconnect banner
+      }
+      await msal.acquireTokenRedirect({ scopes: SCOPES, account: acc, prompt: 'none' })
+      await new Promise(() => {}) // the page is navigating away
+    }
+  }
+
   return {
     // Memoised: React StrictMode runs effects twice, and a redirect response must be handled once.
     init: () =>
       (initPromise ??= (async () => {
         await msal.initialize()
-        const result = await msal.handleRedirectPromise()
+        let result: AuthenticationResult | null = null
+        try {
+          result = await msal.handleRedirectPromise()
+        } catch (e) {
+          // Our silent renewal found no Microsoft session: fall through to the "sign in again" banner.
+          if (!(e instanceof InteractionRequiredAuthError && renewedRecently())) throw e
+        }
         const acc = result?.account ?? account()
-        if (acc) msal.setActiveAccount(acc)
+        if (!acc) return null
+        msal.setActiveAccount(acc)
+        if (!result) await renewIfExpired(acc)
         return acc
       })()),
     signIn: () => msal.loginRedirect({ scopes: SCOPES, prompt: 'select_account' }),
