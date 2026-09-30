@@ -19,7 +19,7 @@ export type Category = (typeof CATEGORIES)[number]
 export const PAYMENT_METHODS = ['Mastercard Credit Card', 'RuPay Credit Card', 'UPI', 'Cash'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
-export const UPI_APPS = ['BHIM', 'GPay', 'MobiKwik', 'Amazon Pay', 'Navi', 'Paytm'] as const
+export const UPI_APPS = ['BHIM', 'GPay', 'MobiKwik', 'Amazon Pay', 'Navi', 'Paytm', 'WhatsApp', 'Others'] as const
 export type UpiApp = (typeof UPI_APPS)[number]
 
 export const EXPENSE_HEADERS = ['Date', ...CATEGORIES, 'Total', 'Details']
