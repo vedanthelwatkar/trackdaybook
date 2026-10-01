@@ -9,7 +9,8 @@ import { download, graph, GraphError, isGraphError } from './graphClient'
 export interface FileVersion {
   eTag: string
   name: string
-  downloadUrl: string
+  /** Missing when OneDrive doesn't hand one out; the content is then fetched through Graph. */
+  downloadUrl?: string
 }
 
 interface DriveItem {
@@ -66,12 +67,25 @@ export async function currentVersion(): Promise<FileVersion> {
   if (!item.file || !/\.xlsx$/i.test(item.name)) {
     throw new GraphError('data', `The configured OneDrive item (“${item.name}”) isn't an .xlsx workbook.`)
   }
-  const downloadUrl = item['@microsoft.graph.downloadUrl']
-  if (!downloadUrl) throw new GraphError('unknown', "OneDrive didn't provide a download link for the workbook.")
-  return { eTag: item.eTag, name: item.name, downloadUrl }
+  return { eTag: item.eTag, name: item.name, downloadUrl: item['@microsoft.graph.downloadUrl'] || undefined }
 }
 
-export const downloadVersion = (v: FileVersion) => download(v.downloadUrl)
+/**
+ * Downloads the file bytes. The pre-authenticated link is cheapest, but it expires and OneDrive
+ * sometimes refuses it; then fetch the same content through Graph with the signed-in token.
+ */
+export async function downloadVersion(v: FileVersion): Promise<ArrayBuffer> {
+  if (v.downloadUrl) {
+    try {
+      return await download(v.downloadUrl)
+    } catch (e) {
+      if (!isGraphError(e) || e.kind === 'network') throw e
+      console.warn('[drive] download link refused, fetching through Graph', e)
+    }
+  }
+  const id = resolvedId ?? (await getItem()).id
+  return graph<ArrayBuffer>('GET', `${itemPath(id)}/content`, { bytes: true })
+}
 
 /**
  * Replaces the file's content only if it is still at `eTag`. Throws a GraphError of kind

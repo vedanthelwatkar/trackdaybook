@@ -106,6 +106,19 @@ describe('the OneDrive file', () => {
     expect(fake.calls).toEqual(['GET item', 'GET download'])
   })
 
+  it('falls back to downloading through Graph when the download link is refused', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, expRow(50)] })
+    fake.failNextDownload(400, 'invalidRequest')
+    const s = await loadExpenses(SEP30())
+    expect(s.todayTotal).toBe(50)
+    expect(fake.calls).toEqual(['GET item', 'GET download', 'GET content'])
+  })
+
+  it('names the status and code of an unrecognised rejection', async () => {
+    fake.failNext(400, 'invalidRequest')
+    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'unknown', message: 'Excel rejected the request (400 invalidRequest).' })
+  })
+
   it('reuses the downloaded copy while the eTag is unchanged', async () => {
     await loadExpenses(SEP30())
     await loadStudy(SEP30())
