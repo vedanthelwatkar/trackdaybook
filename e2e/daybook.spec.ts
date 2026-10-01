@@ -438,6 +438,51 @@ test.describe('workbook data safety', () => {
   })
 })
 
+test.describe('date and time', () => {
+  test('defaults to now, can be moved to an earlier day, and resets after saving', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 1, 16, 2, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    const when = p.getByLabel('Date and time')
+    await expect(p.getByText('Today · 16:02')).toBeVisible()
+    await expect(when).toHaveValue('2026-10-01T16:02')
+
+    // A future time can't be saved.
+    await fillExpense(page, '40', 'Food', 'Later')
+    await when.fill('2026-10-01T18:00')
+    await expect(p.getByText('In the future')).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Add expense' })).toBeDisabled()
+
+    await when.fill('2026-09-30T21:30')
+    await expect(p.getByText('Yesterday · 21:30')).toBeVisible()
+    await screenshot(page, info.project.name, 'when-picked')
+    await fillExpense(page, '450', 'Food', 'Dinner')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+
+    // Filed under Sep 30; today's screen is unchanged and the picker is back on now.
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+    await expect(p.getByText('Today · 16:02')).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Now' })).toHaveCount(0)
+    const wb = await readSheets(page)
+    expect(wb['Sep 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['30/09/2026', 450])
+    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![10] as string)).toMatchObject([{ item: 'Dinner', time: '21:30' }])
+    expect(wb['Oct 2026 - Expenses']).toBeUndefined()
+
+    // Earlier today shows in today's list, in time order; "Now" undoes a pick.
+    await openTab(page, 'Study')
+    const s = panel(page, 'study')
+    await addSession(page, 'React', '30m')
+    await s.getByLabel('Date and time').fill('2026-10-01T09:15')
+    await s.getByRole('button', { name: 'Now' }).click()
+    await expect(s.getByText('Today · 16:02')).toBeVisible()
+    await s.getByLabel('Date and time').fill('2026-10-01T09:15')
+    await addSession(page, 'AWS', '1h')
+    await expect(todayTotal(page, 'study')).toHaveText('1h 30m')
+    await expect(s.locator('li p.font-mono')).toHaveText(['16:02', '09:15'])
+  })
+})
+
 test.describe('month rollover', () => {
   test('Sep 30 → Oct 1 while the app is open', async ({ page }) => {
     await page.clock.install({ time: new Date(2026, 8, 30, 23, 58, 0) })

@@ -4,7 +4,9 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { useNow } from '../hooks/useNow'
 import { useSubmit } from '../hooks/useSubmit'
+import { newestFirst, resolveWhen } from '../lib/dates'
 import { formatDuration, parseDuration } from '../lib/duration'
 import { describeError } from '../services/graphClient'
 import { addSession, deleteSession, loadStudy } from '../services/study'
@@ -24,6 +26,7 @@ import {
   SubmitButton,
   TodayHeading,
   textInputClass,
+  WhenPill,
 } from './ui'
 
 interface Props {
@@ -37,10 +40,12 @@ interface Props {
 interface Draft {
   topic: string
   duration: string
+  /** datetime-local value, or '' for "now". */
+  when: string
   /** Idempotency id of the session being saved (see ExpensesView). */
   id?: string
 }
-const EMPTY: Draft = { topic: '', duration: '' }
+const EMPTY: Draft = { topic: '', duration: '', when: '' }
 const PRESETS = ['15m', '30m', '45m', '1h', '1.5h', '2h']
 
 export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
@@ -55,7 +60,9 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
   const minutes = parseDuration(draft.duration)
   const durationInvalid = draft.duration.trim() !== '' && minutes === null
   const topic = draft.topic.trim()
-  const canSubmit = topic !== '' && minutes !== null
+  const now = useNow()
+  const when = resolveWhen(draft.when, now)
+  const canSubmit = topic !== '' && minutes !== null && !when.future
 
   useEffect(() => {
     // Wait a frame: the panel was hidden until this render.
@@ -71,10 +78,11 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
     e.preventDefault()
     if (!topic) return topicRef.current?.focus()
     if (minutes === null) return durationRef.current?.focus()
+    if (when.future) return
     const id = draft.id ?? crypto.randomUUID()
     setDraft((d) => ({ ...d, id }))
     const saved = await submit.run(async () => {
-      setData(await addSession({ id, topic, duration: minutes }))
+      setData(await addSession({ id, topic, duration: minutes, at: when.picked ?? undefined }))
     })
     if (saved) {
       setDraft(EMPTY)
@@ -82,7 +90,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
     }
   }
 
-  const sessions = data ? [...data.sessions].reverse() : []
+  const sessions = data ? newestFirst(data.sessions) : []
 
   return (
     <div className="space-y-6">
@@ -99,7 +107,12 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
       <Card className="animate-rise [animation-delay:60ms]">
         <form onSubmit={onSubmit} noValidate aria-label="Add study session" className="space-y-4">
           <div>
-            <FieldLabel htmlFor="topic">Topic</FieldLabel>
+            <FieldLabel
+              htmlFor="topic"
+              hint={<WhenPill value={draft.when} at={when.at} now={now} future={when.future} onChange={(v) => update({ when: v })} />}
+            >
+              Topic
+            </FieldLabel>
             <input
               ref={topicRef}
               id="topic"

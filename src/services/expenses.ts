@@ -58,6 +58,8 @@ export interface NewExpense {
   item: string
   payment: PaymentMethod
   upiApp?: UpiApp
+  /** When it was spent; defaults to now. May be an earlier day, even in another month. */
+  at?: Date
 }
 
 /** "UPI · GPay", "Cash", or '' for entries saved before payment methods existed. */
@@ -138,6 +140,7 @@ export async function loadExpenses(now = new Date()): Promise<ExpenseSnapshot> {
 export function addExpense(input: NewExpense, now = new Date()): Promise<ExpenseSnapshot> {
   const name = sheetName('Expenses', now)
   const day = dayKey(now)
+  const at = input.at ?? now
   const entry: ExpenseEntry & { id: string; category: Category } = {
     id: input.id,
     item: input.item.trim(),
@@ -145,15 +148,17 @@ export function addExpense(input: NewExpense, now = new Date()): Promise<Expense
     category: input.category,
     payment: input.payment,
     ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
-    time: timeOfDay(now),
+    time: timeOfDay(at),
   }
 
   // The change is always computed from the workbook as downloaded right now (never from UI state),
   // and re-computed from the newer version if the upload's If-Match check fails.
   return serialized(() =>
     transact((book) => {
-      const written = writeEntry(book, now, entry)
-      return { result: snapshot(written ?? book.read(name), day), changed: written !== null }
+      const written = writeEntry(book, at, entry)
+      // The screen always shows today, whichever day the entry went to.
+      const today = written && dayKey(at) === day ? written : book.read(name)
+      return { result: snapshot(today, day), changed: written !== null }
     }),
   )
 }

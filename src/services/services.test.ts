@@ -208,6 +208,41 @@ describe('study', () => {
     ])
     expect(s.todayMinutes).toBe(195)
   })
+
+  it('files a session at the picked date and time, and still returns today', async () => {
+    await addSession({ id: id(), topic: 'React', duration: 30 }, SEP30(10))
+    const s = await addSession({ id: id(), topic: 'AWS', duration: 60, at: new Date(2026, 8, 29, 21, 5) }, SEP30(11))
+    const rows = sheets()[STU]!
+    expect(rows.slice(1).map((r) => r.slice(0, 2))).toEqual([
+      ['30/09/2026', 30],
+      ['29/09/2026', 60],
+    ])
+    expect(JSON.parse(rows[2]![2] as string)).toMatchObject([{ topic: 'AWS', time: '21:05' }])
+    expect(s).toMatchObject({ day: '30/09/2026', todayMinutes: 30, monthMinutes: 90 })
+  })
+})
+
+describe('backdated expenses', () => {
+  beforeEach(() => setup())
+
+  it('go to that day, even in the previous month, while today stays on screen', async () => {
+    await addExpense({ id: id(), amount: 100, category: 'Food', payment: 'Cash', item: 'Breakfast' }, OCT1)
+    const s = await addExpense(
+      { id: id(), amount: 450, category: 'Food', payment: 'Cash', item: 'Dinner', at: new Date(2026, 8, 30, 21, 30) },
+      OCT1,
+    )
+    expect(sheets()[EXP]![1]!.slice(0, 2)).toEqual(['30/09/2026', 450])
+    expect(JSON.parse(sheets()[EXP]![1]![10] as string)).toMatchObject([{ item: 'Dinner', time: '21:30' }])
+    expect(sheets()['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 100])
+    expect(s).toMatchObject({ day: '01/10/2026', todayTotal: 100, monthTotal: 100 })
+    expect(s.entries.map((e) => e.item)).toEqual(['Breakfast'])
+  })
+
+  it('earlier today land in today with their own time', async () => {
+    const s = await addExpense({ id: id(), amount: 60, category: 'Food', payment: 'Cash', item: 'Lunch', at: SEP30(13, 15) }, SEP30(18))
+    expect(s.todayTotal).toBe(60)
+    expect(s.entries).toMatchObject([{ item: 'Lunch', time: '13:15' }])
+  })
 })
 
 describe('stale data: every save rebuilds from the latest file', () => {

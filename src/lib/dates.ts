@@ -43,3 +43,44 @@ export function normaliseDateCell(value: unknown): string | null {
 export function longDate(now: Date): string {
   return now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
 }
+
+/** "2026-09-30T14:20": the value format of `<input type="datetime-local">`, in local time. */
+export function toLocalInput(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Parses a datetime-local value as local time; null for '' or anything malformed. */
+export function fromLocalInput(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value)
+  if (!m) return null
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** "Today · 14:20", "Yesterday · 21:05", "28 Sep · 09:15", or "28 Sep '25 · 09:15" in an earlier year. */
+export function whenLabel(at: Date, now: Date): string {
+  const days = Math.round(
+    (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
+      new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) /
+      86_400_000,
+  )
+  const date =
+    days === 0
+      ? 'Today'
+      : days === 1
+        ? 'Yesterday'
+        : `${at.getDate()} ${MONTHS[at.getMonth()]}${at.getFullYear() === now.getFullYear() ? '' : ` '${String(at.getFullYear()).slice(-2)}`}`
+  return `${date} · ${timeOfDay(at)}`
+}
+
+/** What a form's date/time value means right now: the picked time, or now when it's '' (or unreadable). */
+export function resolveWhen(value: string, now: Date): { at: Date; picked: Date | null; future: boolean } {
+  const picked = fromLocalInput(value)
+  // Compared at minute precision, like the picker itself.
+  return { at: picked ?? now, picked, future: picked !== null && toLocalInput(picked) > toLocalInput(now) }
+}
+
+/** Newest first by time of day; entries without a time keep their order at the end. */
+export function newestFirst<T extends { time: string }>(items: T[]): T[] {
+  return [...items].reverse().sort((a, b) => (b.time || '').localeCompare(a.time || ''))
+}
