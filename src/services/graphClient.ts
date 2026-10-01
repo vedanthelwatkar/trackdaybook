@@ -43,6 +43,8 @@ interface RequestOptions {
   binary?: BodyInit
   contentType?: string
   headers?: Record<string, string>
+  /** Return the response body as bytes (file download) instead of parsing JSON. */
+  bytes?: boolean
 }
 
 const RETRYABLE = new Set([429, 502, 503, 504])
@@ -70,6 +72,7 @@ export async function graph<T = unknown>(
 
     if (res.ok) {
       if (res.status === 204) return undefined as T
+      if (options.bytes) return (await res.arrayBuffer()) as T
       const text = await res.text()
       return (text ? JSON.parse(text) : undefined) as T
     }
@@ -149,7 +152,8 @@ async function toGraphError(res: Response): Promise<GraphError> {
         return new GraphError('server', 'Excel is having trouble right now. Try again in a moment.', res.status, code)
       }
       if (detail) console.warn('[graph]', detail)
-      return new GraphError('unknown', 'Excel rejected the request.', res.status, code)
+      // Status and code shown so a screenshot is enough to tell what went wrong.
+      return new GraphError('unknown', `Excel rejected the request (${res.status}${code ? ` ${code}` : ''}).`, res.status, code)
   }
 }
 

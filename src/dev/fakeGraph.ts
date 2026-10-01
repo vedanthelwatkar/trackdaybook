@@ -25,6 +25,8 @@ export interface FakeOptions {
 export interface FakeGraph {
   fetch: typeof fetch
   state: FakeState
+  /** Make the next pre-authenticated download fail with this HTTP status. */
+  failNextDownload(status: number, code?: string): void
   /** Make the next request fail with this HTTP status (or a network error when status is 0). */
   failNext(status: number, code?: string): void
   /** Apply the next upload, then fail as if the response was lost on the way back. */
@@ -60,6 +62,7 @@ export function createFakeGraph(
   const itemIds = new Set(options.itemIds ?? ['fake-item'])
   let version = 1
   let pendingFailure: { status: number; code: string } | null = null
+  let downloadFailure: { status: number; code: string } | null = null
   let loseWriteResponse = false
   let beforeWrite: ((s: FakeState) => void) | null = null
 
@@ -77,6 +80,11 @@ export function createFakeGraph(
 
     if (url.origin === DOWNLOAD_HOST) {
       calls.push('GET download')
+      if (downloadFailure) {
+        const { status, code } = downloadFailure
+        downloadFailure = null
+        return error(status, code)
+      }
       if (!state.file) return error(404, 'itemNotFound')
       if (new Headers(init?.headers).has('Authorization')) return error(400, 'downloadUrlMustNotCarryAuth')
       return new Response(fromBase64(state.file.base64), { status: 200 })
@@ -91,6 +99,11 @@ export function createFakeGraph(
     if (!content && method === 'GET') {
       calls.push('GET item')
       return json(200, meta(id!))
+    }
+
+    if (content && method === 'GET') {
+      calls.push('GET content')
+      return new Response(fromBase64(state.file.base64), { status: 200 })
     }
 
     if (content && method === 'PUT') {
@@ -131,6 +144,9 @@ export function createFakeGraph(
     fetch: handler as typeof fetch,
     state,
     calls,
+    failNextDownload(status, code = 'fakeFailure') {
+      downloadFailure = { status, code }
+    },
     failNext(status, code = 'fakeFailure') {
       pendingFailure = { status, code }
     },

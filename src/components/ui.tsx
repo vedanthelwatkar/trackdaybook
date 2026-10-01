@@ -159,7 +159,7 @@ export function WhenPill({ value, at, now, future, onChange }: {
         </button>
       )}
       <label
-        className={`relative flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs whitespace-nowrap tabular transition-colors duration-200 focus-within:border-ink hover:border-line-strong ${
+        className={`relative flex h-7 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border px-2.5 text-xs whitespace-nowrap tabular transition-colors duration-200 focus-within:border-ink hover:border-line-strong ${
           future ? 'border-danger text-danger' : custom ? 'border-ink text-ink' : 'border-line text-ink-soft'
         }`}
       >
@@ -180,8 +180,9 @@ export function WhenPill({ value, at, now, future, onChange }: {
               /* unsupported: the native control handles the tap itself */
             }
           }}
-          // text-base: iOS zooms the page when focusing anything smaller than 16px.
-          className="absolute inset-0 cursor-pointer text-base opacity-0"
+          // text-base: iOS zooms the page when focusing anything smaller than 16px. Width pinned
+          // because iOS gives date inputs a minimum width that would poke out past the screen edge.
+          className="absolute inset-0 size-full min-w-0 cursor-pointer appearance-none text-base opacity-0"
         />
       </label>
     </div>
