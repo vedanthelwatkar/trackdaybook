@@ -20,6 +20,8 @@ export interface FakeOptions {
   latencyMs?: number
   /** Item IDs that resolve to the file (anything else is 404). */
   itemIds?: string[]
+  /** Reject every /drives/{driveId}/... address with 400 invalidRequest (only /me/drive works). */
+  rejectDrivePaths?: boolean
 }
 
 export interface FakeGraph {
@@ -91,6 +93,10 @@ export function createFakeGraph(
     }
 
     const path = decodeURIComponent(url.pathname).replace('/v1.0', '')
+    if (options.rejectDrivePaths && path.startsWith('/drives/')) {
+      calls.push(`${method} drives path`)
+      return error(400, 'invalidRequest', 'Invalid request')
+    }
     const m = /^\/(?:drives\/[^/]+|me\/drive)\/items\/([^/]+)(\/content)?$/.exec(path)
     if (!m) return error(400, 'unsupportedFakeRoute', `${method} ${path}`)
     const [, id, content] = m

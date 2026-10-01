@@ -23,37 +23,39 @@ interface DriveItem {
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
-const itemPath = (id: string) => {
-  const { driveId } = fileTarget()
-  return driveId
-    ? `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(id)}`
-    : `/me/drive/items/${encodeURIComponent(id)}`
-}
+const drivePath = (id: string) => `/drives/${encodeURIComponent(fileTarget().driveId)}/items/${encodeURIComponent(id)}`
+const mePath = (id: string) => `/me/drive/items/${encodeURIComponent(id)}`
 
-// Personal OneDrive item IDs are usually "<driveId>!<suffix>". If only the suffix was configured,
-// fall back to the full form once and remember whichever one works.
-let resolvedId: string | null = null
-const candidateIds = () => {
-  if (resolvedId) return [resolvedId]
+// Ways to address the workbook, tried in order until one works; the winner is remembered.
+// Personal OneDrive item IDs are usually "<driveId>!<suffix>", so a bare suffix is also tried in
+// the full form. OneDrive sometimes rejects the /drives/{driveId} address outright (400
+// invalidRequest) while the same item is fine through /me/drive, so that's tried as well.
+let resolvedPath: string | null = null
+const candidatePaths = () => {
+  if (resolvedPath) return [resolvedPath]
   const { driveId, itemId } = fileTarget()
   const ids = [itemId]
   if (driveId && !itemId.includes('!')) ids.push(`${driveId}!${itemId}`)
-  return ids
+  return [...(driveId ? ids.map(drivePath) : []), ...ids.map(mePath)]
 }
 
-async function getItem(): Promise<{ id: string; item: DriveItem }> {
+const isWrongAddress = (e: unknown) => isGraphError(e, 'notFound') || (isGraphError(e) && e.status === 400)
+
+async function getItem(): Promise<{ path: string; item: DriveItem }> {
   let lastError: unknown
-  for (const id of candidateIds()) {
+  for (const path of candidatePaths()) {
     try {
-      const item = await graph<DriveItem>('GET', itemPath(id))
-      resolvedId = id
-      return { id, item }
+      const item = await graph<DriveItem>('GET', path)
+      resolvedPath = path
+      return { path, item }
     } catch (e) {
-      if (!isGraphError(e, 'notFound')) throw e
+      if (!isWrongAddress(e)) throw e
       lastError = e
     }
   }
   console.warn('[drive] workbook item not found', lastError)
+  // Every address was rejected as malformed rather than missing: say so, with the code.
+  if (isGraphError(lastError) && lastError.status === 400) throw lastError
   throw new GraphError(
     'notFound',
     "Couldn't find MyTracker.xlsx in your OneDrive. Check the file still exists and that VITE_ONEDRIVE_ITEM_ID points to it.",
@@ -83,8 +85,8 @@ export async function downloadVersion(v: FileVersion): Promise<ArrayBuffer> {
       console.warn('[drive] download link refused, fetching through Graph', e)
     }
   }
-  const id = resolvedId ?? (await getItem()).id
-  return graph<ArrayBuffer>('GET', `${itemPath(id)}/content`, { bytes: true })
+  const path = resolvedPath ?? (await getItem()).path
+  return graph<ArrayBuffer>('GET', `${path}/content`, { bytes: true })
 }
 
 /**
@@ -92,8 +94,8 @@ export async function downloadVersion(v: FileVersion): Promise<ArrayBuffer> {
  * 'conflict' when the file changed in the meantime. Returns the new eTag.
  */
 export async function uploadIfUnchanged(bytes: ArrayBuffer, eTag: string): Promise<string> {
-  const id = resolvedId ?? (await getItem()).id
-  const item = await graph<DriveItem>('PUT', `${itemPath(id)}/content`, {
+  const path = resolvedPath ?? (await getItem()).path
+  const item = await graph<DriveItem>('PUT', `${path}/content`, {
     binary: bytes,
     contentType: XLSX_MIME,
     headers: { 'If-Match': eTag },
@@ -102,5 +104,5 @@ export async function uploadIfUnchanged(bytes: ArrayBuffer, eTag: string): Promi
 }
 
 export function forgetFile() {
-  resolvedId = null
+  resolvedPath = null
 }

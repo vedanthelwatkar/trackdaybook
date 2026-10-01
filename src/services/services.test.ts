@@ -106,6 +106,18 @@ describe('the OneDrive file', () => {
     expect(fake.calls).toEqual(['GET item', 'GET download'])
   })
 
+  it('reaches the file through /me/drive when OneDrive rejects the /drives/{driveId} address', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, expRow(50)] }, { rejectDrivePaths: true })
+    expect((await loadExpenses(SEP30())).todayTotal).toBe(50)
+    const rejected = fake.calls.filter((c) => c === 'GET drives path').length
+    expect(rejected).toBe(2) // the configured id, then its full "<driveId>!<id>" form
+    const s = await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
+    expect(s.todayTotal).toBe(55)
+    // The working address is remembered: no more rejected calls.
+    expect(fake.calls.filter((c) => c.endsWith('drives path'))).toHaveLength(rejected)
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
+  })
+
   it('falls back to downloading through Graph when the download link is refused', async () => {
     setup({ [EXP]: [EXPENSE_HEADERS, expRow(50)] })
     fake.failNextDownload(400, 'invalidRequest')
@@ -115,8 +127,9 @@ describe('the OneDrive file', () => {
   })
 
   it('names the status and code of an unrecognised rejection', async () => {
-    fake.failNext(400, 'invalidRequest')
-    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'unknown', message: 'Excel rejected the request (400 invalidRequest).' })
+    fake.failNext(405, 'methodNotAllowed')
+    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'unknown', message: 'Excel rejected the request (405 methodNotAllowed).' })
+
   })
 
   it('reuses the downloaded copy while the eTag is unchanged', async () => {
