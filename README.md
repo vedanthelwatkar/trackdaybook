@@ -9,7 +9,7 @@ Every entry is written to one Excel file you already own, `MyTracker.xlsx` in yo
 - SheetJS (Community Edition) to read and write the `.xlsx` in the browser
 - Installable PWA (Add to Home Screen on iPhone)
 
-It has exactly two screens, **Expenses** and **Study**. The date and time of every entry come from the device clock; there are no date fields.
+It has exactly two screens, **Expenses** and **Study**. Each entry is stamped with the device's current date and time unless you tap the small date pill on the form to pick an earlier one (handy for something you forgot to log). An entry for another day goes into that day's row, in that month's sheet; the screen keeps showing today.
 
 ---
 

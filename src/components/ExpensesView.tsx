@@ -4,7 +4,9 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { useNow } from '../hooks/useNow'
 import { useSubmit } from '../hooks/useSubmit'
+import { newestFirst, resolveWhen } from '../lib/dates'
 import { formatAmountInput, formatINR, parseAmount } from '../lib/money'
 import { loadExpensesWithAutopay } from '../services/autopay'
 import { describeError } from '../services/graphClient'
@@ -35,6 +37,7 @@ import {
   SubmitButton,
   TodayHeading,
   textInputClass,
+  WhenPill,
 } from './ui'
 
 interface Props {
@@ -51,11 +54,13 @@ interface Draft {
   item: string
   payment: PaymentMethod
   upiApp: UpiApp
+  /** datetime-local value, or '' for "now". */
+  when: string
   /** Idempotency id of the entry being saved. Kept with the draft (sessionStorage) so a retry,
    * even after a sign-in redirect, can never record the same expense twice. */
   id?: string
 }
-const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay' }
+const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '' }
 
 /** Shorter pill text; the full name is what's stored in Excel. */
 const PAYMENT_PILL: Record<PaymentMethod, string> = {
@@ -76,6 +81,8 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
 
   const amount = parseAmount(draft.amount)
   const amountInvalid = draft.amount !== '' && amount === null
+  const now = useNow()
+  const when = resolveWhen(draft.when, now)
 
   useEffect(() => {
     // Wait a frame: the panel was hidden until this render.
@@ -93,6 +100,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
       amountRef.current?.focus()
       return
     }
+    if (when.future) return
     const id = draft.id ?? crypto.randomUUID()
     setDraft((d) => ({ ...d, id }))
     const saved = await submit.run(async () => {
@@ -104,6 +112,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
           item: draft.item,
           payment: draft.payment,
           upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
+          at: when.picked ?? undefined,
         }),
       )
     })
@@ -114,7 +123,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
     }
   }
 
-  const entries = data ? [...data.entries].reverse() : []
+  const entries = data ? newestFirst(data.entries) : []
 
   return (
     <div className="space-y-6">
@@ -133,13 +142,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
           <div>
             <FieldLabel
               htmlFor="amount"
-              hint={
-                amountInvalid && (
-                  <span id="amount-error" className="text-xs text-danger">
-                    Enter an amount above ₹0
-                  </span>
-                )
-              }
+              hint={<WhenPill value={draft.when} at={when.at} now={now} future={when.future} onChange={(v) => update({ when: v })} />}
             >
               Amount
             </FieldLabel>
@@ -170,6 +173,11 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
                 className="min-w-0 flex-1 bg-transparent font-serif text-[2.5rem] leading-none tracking-[-0.02em] tabular focus:outline-none"
               />
             </div>
+            {amountInvalid && (
+              <p id="amount-error" className="mt-1.5 text-xs text-danger">
+                Enter an amount above ₹0
+              </p>
+            )}
           </div>
 
           <fieldset>
@@ -260,7 +268,7 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
           </div>
 
           <div>
-            <SubmitButton state={submit.state} label="Add expense" disabled={amount === null} />
+            <SubmitButton state={submit.state} label="Add expense" disabled={amount === null || when.future} />
             {submit.error && <ErrorNote message={submit.error} />}
           </div>
         </form>

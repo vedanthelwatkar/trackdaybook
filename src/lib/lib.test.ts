@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, normaliseDateCell, sheetName, timeOfDay } from './dates'
+import { dayKey, fromLocalInput, newestFirst, normaliseDateCell, resolveWhen, sheetName, timeOfDay, toLocalInput, whenLabel } from './dates'
 import { formatDuration, parseDuration } from './duration'
 import { formatAmountInput, formatINR, parseAmount } from './money'
 
@@ -69,5 +69,30 @@ describe('dates', () => {
     expect(normaliseDateCell(46295)).toBe('30/09/2026') // Excel serial
     expect(normaliseDateCell('Date')).toBeNull()
     expect(normaliseDateCell('')).toBeNull()
+  })
+  it('round-trips datetime-local values in local time', () => {
+    const d = new Date(2026, 8, 5, 7, 3)
+    expect(toLocalInput(d)).toBe('2026-09-05T07:03')
+    expect(fromLocalInput('2026-09-05T07:03')).toEqual(d)
+    expect(fromLocalInput('')).toBeNull()
+    expect(fromLocalInput('soon')).toBeNull()
+  })
+  it('labels when an entry happened', () => {
+    const now = new Date(2026, 9, 1, 16, 2)
+    expect(whenLabel(now, now)).toBe('Today · 16:02')
+    expect(whenLabel(new Date(2026, 8, 30, 21, 5), now)).toBe('Yesterday · 21:05')
+    expect(whenLabel(new Date(2026, 8, 28, 9, 15), now)).toBe('28 Sep · 09:15')
+    expect(whenLabel(new Date(2025, 11, 31, 23, 0), now)).toBe("31 Dec '25 · 23:00")
+  })
+  it('resolves a form value to a time, flagging the future', () => {
+    const now = new Date(2026, 9, 1, 16, 2, 40)
+    expect(resolveWhen('', now)).toEqual({ at: now, picked: null, future: false })
+    expect(resolveWhen('2026-10-01T16:02', now).future).toBe(false) // same minute
+    expect(resolveWhen('2026-10-01T16:03', now).future).toBe(true)
+    expect(resolveWhen('2026-09-30T21:05', now).at).toEqual(new Date(2026, 8, 30, 21, 5))
+  })
+  it('orders entries newest first, untimed ones last', () => {
+    const items = [{ time: '' }, { time: '18:00' }, { time: '09:30' }, { time: '13:00' }]
+    expect(newestFirst(items).map((x) => x.time)).toEqual(['18:00', '13:00', '09:30', ''])
   })
 })

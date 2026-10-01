@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, CircleNotch, Trash, WarningCircle } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, CalendarBlank, Check, CircleNotch, Trash, WarningCircle } from '@phosphor-icons/react'
 import type { SubmitState } from '../hooks/useSubmit'
+import { toLocalInput, whenLabel } from '../lib/dates'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -126,6 +127,63 @@ export function FieldLabel({ htmlFor, children, hint }: { htmlFor?: string; chil
         <span className="eyebrow">{children}</span>
       )}
       {hint}
+    </div>
+  )
+}
+
+/**
+ * When the entry happened, as a small pill that fits in a field label's row. `value` is a
+ * datetime-local string, or '' to follow the clock. Tapping opens the device's own date/time picker.
+ */
+export function WhenPill({ value, at, now, future, onChange }: {
+  value: string
+  /** The resolved time `value` stands for. */
+  at: Date
+  now: Date
+  future: boolean
+  onChange: (value: string) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const custom = value !== ''
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      {custom && (
+        <button
+          type="button"
+          aria-label="Now"
+          title="Back to now"
+          onClick={() => onChange('')}
+          className="animate-rise grid size-7 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-ink"
+        >
+          <ArrowCounterClockwise size={14} weight="bold" aria-hidden />
+        </button>
+      )}
+      <label
+        className={`relative flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs whitespace-nowrap tabular transition-colors duration-200 focus-within:border-ink hover:border-line-strong ${
+          future ? 'border-danger text-danger' : custom ? 'border-ink text-ink' : 'border-line text-ink-soft'
+        }`}
+      >
+        <CalendarBlank size={13} aria-hidden />
+        <span aria-hidden>{future ? 'In the future' : whenLabel(at, now)}</span>
+        <input
+          ref={inputRef}
+          type="datetime-local"
+          aria-label="Date and time"
+          aria-invalid={future}
+          value={toLocalInput(at)}
+          max={toLocalInput(now)}
+          onChange={(e) => onChange(e.target.value === toLocalInput(now) ? '' : e.target.value)}
+          onClick={() => {
+            try {
+              inputRef.current?.showPicker() // desktop browsers otherwise need a click on the tiny calendar icon
+            } catch {
+              /* unsupported: the native control handles the tap itself */
+            }
+          }}
+          // text-base: iOS zooms the page when focusing anything smaller than 16px.
+          className="absolute inset-0 cursor-pointer text-base opacity-0"
+        />
+      </label>
     </div>
   )
 }
