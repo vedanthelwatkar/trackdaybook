@@ -137,10 +137,11 @@ export async function loadExpenses(now = new Date()): Promise<ExpenseSnapshot> {
   return snapshot((await readBook()).read(sheetName('Expenses', now)), dayKey(now))
 }
 
+/** Adds an expense and returns the snapshot of the day it went to (the day the screen is showing). */
 export function addExpense(input: NewExpense, now = new Date()): Promise<ExpenseSnapshot> {
-  const name = sheetName('Expenses', now)
-  const day = dayKey(now)
   const at = input.at ?? now
+  const name = sheetName('Expenses', at)
+  const day = dayKey(at)
   const entry: ExpenseEntry & { id: string; category: Category } = {
     id: input.id,
     item: input.item.trim(),
@@ -156,9 +157,7 @@ export function addExpense(input: NewExpense, now = new Date()): Promise<Expense
   return serialized(() =>
     transact((book) => {
       const written = writeEntry(book, at, entry)
-      // The screen always shows today, whichever day the entry went to.
-      const today = written && dayKey(at) === day ? written : book.read(name)
-      return { result: snapshot(today, day), changed: written !== null }
+      return { result: snapshot(written ?? book.read(name), day), changed: written !== null }
     }),
   )
 }

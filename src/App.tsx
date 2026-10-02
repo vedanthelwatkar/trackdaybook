@@ -6,7 +6,6 @@ import { LogoMark } from './components/Logo'
 import { ExpensesView } from './components/ExpensesView'
 import { StudyView } from './components/StudyView'
 import { useToday } from './hooks/useToday'
-import { longDate } from './lib/dates'
 import { applyTheme, currentTheme, type Theme } from './lib/theme'
 import { describeAuthError, type Auth } from './services/auth'
 import { forgetWorkbook } from './services/workbook'
@@ -89,8 +88,6 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
     n: 1,
   })
   const day = useToday()
-  const [y, m, d] = [day.slice(6), day.slice(3, 5), day.slice(0, 2)].map(Number)
-  const dateLabel = longDate(new Date(y!, m! - 1, d!))
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
     expenses: null,
     study: null,
@@ -128,14 +125,12 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
                 <ExpensesView
                   focusToken={focusRequest.tab === id ? focusRequest.n : 0}
                   day={day}
-                  dateLabel={dateLabel}
                   onAuthLost={onAuthLost}
                 />
               ) : (
                 <StudyView
                   focusToken={focusRequest.tab === id ? focusRequest.n : 0}
                   day={day}
-                  dateLabel={dateLabel}
                   onAuthLost={onAuthLost}
                 />
               )}

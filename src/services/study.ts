@@ -70,28 +70,25 @@ export async function loadStudy(now = new Date()): Promise<StudySnapshot> {
   return snapshot((await readBook()).read(sheetName('Study', now)), dayKey(now))
 }
 
+/** Adds a session and returns the snapshot of the day it went to (the day the screen is showing). */
 export function addSession(input: NewSession, now = new Date()): Promise<StudySnapshot> {
-  const name = sheetName('Study', now)
-  const day = dayKey(now)
   const at = input.at ?? now
-  const atName = sheetName('Study', at)
-  const atDay = dayKey(at)
+  const name = sheetName('Study', at)
+  const day = dayKey(at)
   const session: StudySession = { id: input.id, topic: input.topic.trim(), duration: input.duration, time: timeOfDay(at) }
 
   return serialized(() =>
     transact((book) => {
-      const data = book.ensureSheet(atName, STUDY_HEADERS)
-      const found = findRow(data, (c) => normaliseDateCell(c) === atDay)
-      // The screen always shows today, whichever day the session went to.
-      const todayData = (written: SheetData) => (atDay === day ? written : book.read(name))
+      const data = book.ensureSheet(name, STUDY_HEADERS)
+      const found = findRow(data, (c) => normaliseDateCell(c) === day)
 
       const existing = readJsonArray(found?.row[2])
-      if (existing.ok && containsId(existing.items, input.id)) return { result: snapshot(todayData(data), day), changed: false }
+      if (existing.ok && containsId(existing.items, input.id)) return { result: snapshot(data, day), changed: false }
 
-      const patch = mergeSession(found?.row ?? null, atDay, session)
+      const patch = mergeSession(found?.row ?? null, day, session)
       const rowNumber = found?.rowNumber ?? nextRowNumber(data)
-      const written = book.writeRow(atName, rowNumber, patch, found?.row)
-      return { result: snapshot(todayData(withRow(data, rowNumber, written)), day), changed: true }
+      const written = book.writeRow(name, rowNumber, patch, found?.row)
+      return { result: snapshot(withRow(data, rowNumber, written), day), changed: true }
     }),
   )
 }

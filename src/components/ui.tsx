@@ -40,12 +40,16 @@ export function AnimatedNumber({ value, format }: { value: number; format: (n: n
   )
 }
 
-export function TodayHeading({ date, children }: { date: string; children: ReactNode }) {
+export function TodayHeading({ date, word = 'Today', children }: { date: string; word?: string | null; children: ReactNode }) {
   return (
     <header className="animate-rise">
       <p className="eyebrow flex items-center gap-2">
-        <span>Today</span>
-        <span className="size-[3px] rounded-full bg-faint" aria-hidden />
+        {word && (
+          <>
+            <span>{word}</span>
+            <span className="size-[3px] rounded-full bg-faint" aria-hidden />
+          </>
+        )}
         <span className="tracking-[0.08em]">{date}</span>
       </p>
       {children}
@@ -54,10 +58,15 @@ export function TodayHeading({ date, children }: { date: string; children: React
 }
 
 /** "This month ……… ₹4,050": the running total for the current month's sheet. */
-export function MonthTotal({ testId, status, children }: { testId: string; status: FigureStatus; children: ReactNode }) {
+export function MonthTotal({ testId, status, label = 'This month', children }: {
+  testId: string
+  status: FigureStatus
+  label?: string
+  children: ReactNode
+}) {
   return (
     <div className="mt-3 flex items-baseline justify-between border-y border-line py-3 text-sm">
-      <span className="text-muted">This month</span>
+      <span className="text-muted">{label}</span>
       <span className="font-medium tabular" data-testid={testId} aria-busy={status === 'loading'}>
         <Figure status={status}>{children}</Figure>
       </span>

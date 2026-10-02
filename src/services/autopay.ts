@@ -83,13 +83,13 @@ function matchesByHand(x: Record<string, unknown>, a: Autopay) {
   )
 }
 
-/** Today's expenses, after catching up on any autopays. An autopay failure never blocks loading. */
-export async function loadExpensesWithAutopay(now = new Date()): Promise<ExpenseSnapshot> {
+/** A day's expenses (today by default), after catching up on any autopays. An autopay failure never blocks loading. */
+export async function loadExpensesWithAutopay(now = new Date(), day = now): Promise<ExpenseSnapshot> {
   try {
     await applyAutopays(now)
   } catch (e) {
     if (isGraphError(e, 'auth')) throw e
     console.warn('[autopay] not applied this time', e)
   }
-  return loadExpenses(now)
+  return loadExpenses(day)
 }

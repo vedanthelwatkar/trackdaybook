@@ -1,10 +1,11 @@
-import { useEffect, useRef, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, type FormEvent } from 'react'
 import { CaretDown, Receipt } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
 import { useNow } from '../hooks/useNow'
+import { useViewedDay } from '../hooks/useViewedDay'
 import { useSubmit } from '../hooks/useSubmit'
 import { newestFirst, resolveWhen } from '../lib/dates'
 import { formatAmountInput, formatINR, parseAmount } from '../lib/money'
@@ -44,7 +45,6 @@ interface Props {
   /** Changes when this panel is opened by click/tap (or first load): move focus to the first field. */
   focusToken: number
   day: string
-  dateLabel: string
   onAuthLost: () => void
 }
 
@@ -70,19 +70,22 @@ const PAYMENT_PILL: Record<PaymentMethod, string> = {
   Cash: 'Cash',
 }
 
-export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) {
-  const { data, setData, error: loadError, loading, retry } = useDayData(loadExpensesWithAutopay, day, onAuthLost)
-  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
+export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
   const [draft, setDraft] = useDraft<Draft>('expense', EMPTY)
+  const now = useNow()
+  const when = resolveWhen(draft.when, now)
+  // Everything below the form shows the picked day, so it always matches where an entry goes.
+  const view = useViewedDay(when.future ? null : when.picked, day, now)
+  const load = useCallback(() => loadExpensesWithAutopay(new Date(), view.date), [view.date])
+  const { data, setData, error: loadError, loading, retry } = useDayData(load, view.day, onAuthLost)
+  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
   const submit = useSubmit('expense', onAuthLost)
-  const remove = useDelete('expense', deleteExpense, setData, onAuthLost)
+  const remove = useDelete('expense', (id: string) => deleteExpense(id, view.date), setData, onAuthLost)
   const amountRef = useRef<HTMLInputElement>(null)
   const itemRef = useRef<HTMLInputElement>(null)
 
   const amount = parseAmount(draft.amount)
   const amountInvalid = draft.amount !== '' && amount === null
-  const now = useNow()
-  const when = resolveWhen(draft.when, now)
 
   useEffect(() => {
     // Wait a frame: the panel was hidden until this render.
@@ -117,8 +120,9 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
       )
     })
     if (saved) {
-      // Most expenses are paid the same way, so keep the payment choice for the next one.
-      setDraft({ ...EMPTY, payment: draft.payment, upiApp: draft.upiApp })
+      // Most expenses are paid the same way, so keep the payment choice for the next one. The
+      // picked date stays too, for filling in several entries of a past day; ↺ goes back to now.
+      setDraft({ ...EMPTY, payment: draft.payment, upiApp: draft.upiApp, when: draft.when })
       focusAfterSave(amountRef.current)
     }
   }
@@ -127,13 +131,13 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
 
   return (
     <div className="space-y-6">
-      <TodayHeading date={dateLabel}>
-        <MonthTotal status={status} testId="month-total">
+      <TodayHeading date={view.longLabel} word={view.word}>
+        <MonthTotal status={status} testId="month-total" label={view.monthLabel}>
           <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
         </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.detailsInvalid && (
-          <ErrorNote message="Today's Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
+          <ErrorNote message={`${view.possessive} Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it.`} />
         )}
       </TodayHeading>
 
@@ -275,14 +279,14 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
       </Card>
 
       <section aria-label="Totals" className="animate-rise pt-2 [animation-delay:90ms]">
-        <BigFigure label="spent today" status={status}>
+        <BigFigure label={`spent ${view.when}`} status={status}>
           <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
         </BigFigure>
       </section>
 
       <section aria-labelledby="expense-activity" className="animate-rise [animation-delay:120ms]">
         <SectionTitle aside={entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : undefined}>
-          <span id="expense-activity">Today’s activity</span>
+          <span id="expense-activity">{view.possessive} activity</span>
         </SectionTitle>
         {remove.error && <ErrorNote message={remove.error} />}
         {entries.length === 0 ? (
@@ -291,8 +295,8 @@ export function ExpensesView({ focusToken, day, dateLabel, onAuthLost }: Props) 
           ) : (
             <EmptyState
               icon={<Receipt size={20} aria-hidden />}
-              title="No expenses yet today."
-              body="When you spend something, note it above. It takes a few seconds."
+              title={view.isToday ? 'No expenses yet today.' : `No expenses ${view.when}.`}
+              body={view.isToday ? 'When you spend something, note it above. It takes a few seconds.' : 'Anything you add above now goes to this day.'}
             />
           )
         ) : (

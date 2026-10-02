@@ -1,10 +1,11 @@
-import { useEffect, useRef, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, type FormEvent } from 'react'
 import { BookOpenText } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
 import { useNow } from '../hooks/useNow'
+import { useViewedDay } from '../hooks/useViewedDay'
 import { useSubmit } from '../hooks/useSubmit'
 import { newestFirst, resolveWhen } from '../lib/dates'
 import { formatDuration, parseDuration } from '../lib/duration'
@@ -33,7 +34,6 @@ interface Props {
   /** Changes when this panel is opened by click/tap (or first load): move focus to the first field. */
   focusToken: number
   day: string
-  dateLabel: string
   onAuthLost: () => void
 }
 
@@ -48,20 +48,23 @@ interface Draft {
 const EMPTY: Draft = { topic: '', duration: '', when: '' }
 const PRESETS = ['15m', '30m', '45m', '1h', '1.5h', '2h']
 
-export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
-  const { data, setData, error: loadError, loading, retry } = useDayData(loadStudy, day, onAuthLost)
-  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
+export function StudyView({ focusToken, day, onAuthLost }: Props) {
   const [draft, setDraft] = useDraft<Draft>('study', EMPTY)
+  const now = useNow()
+  const when = resolveWhen(draft.when, now)
+  // Everything below the form shows the picked day, so it always matches where a session goes.
+  const view = useViewedDay(when.future ? null : when.picked, day, now)
+  const load = useCallback(() => loadStudy(view.date), [view.date])
+  const { data, setData, error: loadError, loading, retry } = useDayData(load, view.day, onAuthLost)
+  const status: FigureStatus = data ? 'ready' : loading ? 'loading' : 'unavailable'
   const submit = useSubmit('session', onAuthLost)
-  const remove = useDelete('session', deleteSession, setData, onAuthLost)
+  const remove = useDelete('session', (id: string) => deleteSession(id, view.date), setData, onAuthLost)
   const topicRef = useRef<HTMLInputElement>(null)
   const durationRef = useRef<HTMLInputElement>(null)
 
   const minutes = parseDuration(draft.duration)
   const durationInvalid = draft.duration.trim() !== '' && minutes === null
   const topic = draft.topic.trim()
-  const now = useNow()
-  const when = resolveWhen(draft.when, now)
   const canSubmit = topic !== '' && minutes !== null && !when.future
 
   useEffect(() => {
@@ -85,7 +88,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
       setData(await addSession({ id, topic, duration: minutes, at: when.picked ?? undefined }))
     })
     if (saved) {
-      setDraft(EMPTY)
+      setDraft({ ...EMPTY, when: draft.when }) // keep the picked date for filling in a past day
       focusAfterSave(topicRef.current)
     }
   }
@@ -94,13 +97,13 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
 
   return (
     <div className="space-y-6">
-      <TodayHeading date={dateLabel}>
-        <MonthTotal status={status} testId="study-month-total">
+      <TodayHeading date={view.longLabel} word={view.word}>
+        <MonthTotal status={status} testId="study-month-total" label={view.monthLabel}>
           <AnimatedNumber value={data?.monthMinutes ?? 0} format={formatDuration} />
         </MonthTotal>
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.topicsInvalid && (
-          <ErrorNote message="Today's Excel data couldn't be read because the Topics cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it." />
+          <ErrorNote message={`${view.possessive} Excel data couldn't be read because the Topics cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it.`} />
         )}
       </TodayHeading>
 
@@ -194,7 +197,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
       </Card>
 
       <section aria-label="Total" className="animate-rise pt-2 [animation-delay:90ms]">
-        <BigFigure label="studied today" status={status}>
+        <BigFigure label={`studied ${view.when}`} status={status}>
           <AnimatedNumber value={data?.todayMinutes ?? 0} format={formatDuration} />
         </BigFigure>
       </section>
@@ -203,7 +206,7 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
         <SectionTitle
           aside={sessions.length > 0 ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}` : undefined}
         >
-          <span id="study-sessions">Today’s sessions</span>
+          <span id="study-sessions">{view.possessive} sessions</span>
         </SectionTitle>
         {remove.error && <ErrorNote message={remove.error} />}
         {sessions.length === 0 ? (
@@ -212,8 +215,8 @@ export function StudyView({ focusToken, day, dateLabel, onAuthLost }: Props) {
           ) : (
             <EmptyState
               icon={<BookOpenText size={20} aria-hidden />}
-              title="Nothing studied yet today."
-              body="Log a session when you finish one. Even twenty minutes counts."
+              title={view.isToday ? 'Nothing studied yet today.' : `Nothing studied ${view.when}.`}
+              body={view.isToday ? 'Log a session when you finish one. Even twenty minutes counts.' : 'Anything you add above now goes to this day.'}
             />
           )
         ) : (

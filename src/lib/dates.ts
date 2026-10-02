@@ -57,20 +57,29 @@ export function fromLocalInput(value: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-/** "Today · 14:20", "Yesterday · 21:05", "28 Sep · 09:15", or "28 Sep '25 · 09:15" in an earlier year. */
-export function whenLabel(at: Date, now: Date): string {
+/** Midnight (local) of a "dd/mm/yyyy" day key. */
+export function fromDayKey(day: string): Date {
+  return new Date(Number(day.slice(6)), Number(day.slice(3, 5)) - 1, Number(day.slice(0, 2)))
+}
+
+/** "Today" or "Yesterday" relative to `now`; null for any other day. */
+export function dayWord(at: Date, now: Date): 'Today' | 'Yesterday' | null {
   const days = Math.round(
     (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
       new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) /
       86_400_000,
   )
-  const date =
-    days === 0
-      ? 'Today'
-      : days === 1
-        ? 'Yesterday'
-        : `${at.getDate()} ${MONTHS[at.getMonth()]}${at.getFullYear() === now.getFullYear() ? '' : ` '${String(at.getFullYear()).slice(-2)}`}`
-  return `${date} · ${timeOfDay(at)}`
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : null
+}
+
+/** "28 Sep", or "28 Sep '25" in an earlier year. */
+export function shortDate(at: Date, now: Date): string {
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}${at.getFullYear() === now.getFullYear() ? '' : ` '${String(at.getFullYear()).slice(-2)}`}`
+}
+
+/** "Today · 14:20", "Yesterday · 21:05", "28 Sep · 09:15", or "28 Sep '25 · 09:15" in an earlier year. */
+export function whenLabel(at: Date, now: Date): string {
+  return `${dayWord(at, now) ?? shortDate(at, now)} · ${timeOfDay(at)}`
 }
 
 /** What a form's date/time value means right now: the picked time, or now when it's '' (or unreadable). */

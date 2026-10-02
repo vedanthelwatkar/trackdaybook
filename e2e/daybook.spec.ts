@@ -439,13 +439,21 @@ test.describe('workbook data safety', () => {
 })
 
 test.describe('date and time', () => {
-  test('defaults to now, can be moved to an earlier day, and resets after saving', async ({ page }, info) => {
+  test('defaults to now; picking an earlier day files entries there and shows that day below', async ({ page }, info) => {
     await page.clock.install({ time: new Date(2026, 9, 1, 16, 2, 0) })
-    await start(page)
+    await start(page, {
+      sheets: {
+        'Sep 2026 - Expenses': [
+          EXPENSE_HEADERS,
+          ['30/09/2026', 120, 0, 0, 0, 0, 0, 0, 0, 120, JSON.stringify([{ id: 'a', item: 'Lunch', amount: 120, category: 'Food', time: '13:00' }])],
+        ],
+      },
+    })
     const p = panel(page, 'expenses')
     const when = p.getByLabel('Date and time')
     await expect(p.getByText('Today · 16:02')).toBeVisible()
     await expect(when).toHaveValue('2026-10-01T16:02')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
 
     // A future time can't be saved.
     await fillExpense(page, '40', 'Food', 'Later')
@@ -453,29 +461,35 @@ test.describe('date and time', () => {
     await expect(p.getByText('In the future')).toBeVisible()
     await expect(p.getByRole('button', { name: 'Add expense' })).toBeDisabled()
 
+    // Picking yesterday switches everything below to yesterday.
     await when.fill('2026-09-30T21:30')
     await expect(p.getByText('Yesterday · 21:30')).toBeVisible()
+    await expect(p.getByText('Yesterday’s activity')).toBeVisible()
+    await expect(p.getByText('spent yesterday')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹120')
+    await expect(p.getByText('Sep 2026', { exact: true })).toBeVisible() // month label for another month
     await screenshot(page, info.project.name, 'when-picked')
+
     await fillExpense(page, '450', 'Food', 'Dinner')
     await p.getByRole('button', { name: 'Add expense' }).click()
     await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
-
-    // Filed under Sep 30; today's screen is unchanged and the picker is back on now.
-    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
-    await expect(p.getByText('Today · 16:02')).toBeVisible()
-    await expect(p.getByRole('button', { name: 'Now' })).toHaveCount(0)
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹570')
+    await expect(p.getByText('Yesterday · 21:30')).toBeVisible() // stays picked for the next entry
     const wb = await readSheets(page)
-    expect(wb['Sep 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['30/09/2026', 450])
-    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![10] as string)).toMatchObject([{ item: 'Dinner', time: '21:30' }])
+    expect(wb['Sep 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['30/09/2026', 570])
+    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![10] as string)).toMatchObject([{ item: 'Lunch' }, { item: 'Dinner', time: '21:30' }])
     expect(wb['Oct 2026 - Expenses']).toBeUndefined()
 
-    // Earlier today shows in today's list, in time order; "Now" undoes a pick.
+    // ↺ goes back to now, and to today's figures.
+    await p.getByRole('button', { name: 'Now' }).click()
+    await expect(p.getByText('Today · 16:02')).toBeVisible()
+    await expect(p.getByText('Today’s activity')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+
+    // Earlier today shows in today's list, in time order.
     await openTab(page, 'Study')
     const s = panel(page, 'study')
     await addSession(page, 'React', '30m')
-    await s.getByLabel('Date and time').fill('2026-10-01T09:15')
-    await s.getByRole('button', { name: 'Now' }).click()
-    await expect(s.getByText('Today · 16:02')).toBeVisible()
     await s.getByLabel('Date and time').fill('2026-10-01T09:15')
     await addSession(page, 'AWS', '1h')
     await expect(todayTotal(page, 'study')).toHaveText('1h 30m')
