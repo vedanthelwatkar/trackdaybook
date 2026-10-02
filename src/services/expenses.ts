@@ -16,7 +16,7 @@ export const CATEGORIES = [
 ] as const
 export type Category = (typeof CATEGORIES)[number]
 
-export const PAYMENT_METHODS = ['Mastercard Credit Card', 'RuPay Credit Card', 'UPI', 'Cash'] as const
+export const PAYMENT_METHODS = ['Credit Card', 'Debit Card', 'UPI', 'Cash'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
 export const UPI_APPS = ['BHIM', 'GPay', 'MobiKwik', 'Amazon Pay', 'Navi', 'Paytm', 'WhatsApp', 'Others'] as const

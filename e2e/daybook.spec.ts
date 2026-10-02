@@ -123,20 +123,20 @@ test.describe('expenses', () => {
     await expect(p.getByRole('radio', { name: 'UPI' })).toBeChecked() // default
     await expect(upiApp).toHaveValue('GPay')
 
-    await p.getByRole('radio', { name: 'RuPay Credit Card' }).check({ force: true })
+    await p.getByRole('radio', { name: 'Debit Card' }).check({ force: true })
     await expect(upiApp).toBeHidden()
     await addExpense(page, '900', 'Shopping', 'Shoes')
-    await expect(p.getByRole('radio', { name: 'RuPay Credit Card' })).toBeChecked() // kept after saving
+    await expect(p.getByRole('radio', { name: 'Debit Card' })).toBeChecked() // kept after saving
 
     await p.getByRole('radio', { name: 'UPI' }).check({ force: true })
     await upiApp.selectOption('Paytm')
     await addExpense(page, '60', 'Food', 'Chai')
     await expect(p.getByRole('listitem').first()).toContainText('UPI · Paytm')
-    await expect(p.getByRole('listitem').nth(1)).toContainText('RuPay Credit Card')
+    await expect(p.getByRole('listitem').nth(1)).toContainText('Debit Card')
 
     const now = new Date()
     const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![10]))
-    expect(details[0]).toMatchObject({ item: 'Shoes', payment: 'RuPay Credit Card' })
+    expect(details[0]).toMatchObject({ item: 'Shoes', payment: 'Debit Card' })
     expect(details[0]).not.toHaveProperty('upiApp')
     expect(details[1]).toMatchObject({ item: 'Chai', payment: 'UPI', upiApp: 'Paytm' })
   })

@@ -54,14 +54,14 @@ describe('the OneDrive file', () => {
   it('stores the payment method in Details, with the UPI app only for UPI', async () => {
     await addExpense({ id: id(), amount: 120, category: 'Food', payment: 'UPI', upiApp: 'GPay', item: 'Chai' }, SEP30(9, 5))
     const s = await addExpense(
-      { id: id(), amount: 900, category: 'Shopping', payment: 'RuPay Credit Card', upiApp: 'Paytm', item: 'Shoes' },
+      { id: id(), amount: 900, category: 'Shopping', payment: 'Debit Card', upiApp: 'Paytm', item: 'Shoes' },
       SEP30(10, 0),
     )
     const details = JSON.parse(String(sheets()[EXP]![1]![10]))
     expect(details[0]).toMatchObject({ payment: 'UPI', upiApp: 'GPay' })
-    expect(details[1]).toMatchObject({ payment: 'RuPay Credit Card' })
+    expect(details[1]).toMatchObject({ payment: 'Debit Card' })
     expect(details[1]).not.toHaveProperty('upiApp')
-    expect(s.entries.map(paymentLabel)).toEqual(['UPI · GPay', 'RuPay Credit Card'])
+    expect(s.entries.map(paymentLabel)).toEqual(['UPI · GPay', 'Debit Card'])
   })
 
   it('shows entries saved before payment methods existed without a payment', async () => {

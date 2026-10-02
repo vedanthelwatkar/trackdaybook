@@ -62,14 +62,6 @@ interface Draft {
 }
 const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '' }
 
-/** Shorter pill text; the full name is what's stored in Excel. */
-const PAYMENT_PILL: Record<PaymentMethod, string> = {
-  'Mastercard Credit Card': 'Mastercard',
-  'RuPay Credit Card': 'RuPay',
-  UPI: 'UPI',
-  Cash: 'Cash',
-}
-
 export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
   const [draft, setDraft] = useDraft<Draft>('expense', EMPTY)
   const now = useNow()
@@ -247,7 +239,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
                     className="peer sr-only"
                   />
                   <span className={pillClass} aria-hidden>
-                    {PAYMENT_PILL[m]}
+                    {m}
                   </span>
                 </label>
               ))}
