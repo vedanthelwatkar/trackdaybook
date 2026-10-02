@@ -128,7 +128,7 @@ describe('the OneDrive file', () => {
 
   it('names the status and code of an unrecognised rejection', async () => {
     fake.failNext(405, 'methodNotAllowed')
-    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'unknown', message: 'Excel rejected the request (405 methodNotAllowed).' })
+    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'unknown', message: 'Excel rejected the request (405 methodNotAllowed, GET item (drives): methodNotAllowed).' })
 
   })
 

@@ -84,7 +84,7 @@ export async function graph<T = unknown>(
       continue
     }
 
-    const error = await toGraphError(res)
+    const error = await toGraphError(res, requestLabel(method, path))
     console.warn(`[graph] ${method} ${path} → ${res.status} ${error.code}`)
     throw error
   }
@@ -113,11 +113,16 @@ export async function download(url: string): Promise<ArrayBuffer> {
       await new Promise((r) => setTimeout(r, 600 * attempt))
       continue
     }
-    throw await toGraphError(res)
+    throw await toGraphError(res, 'download link')
   }
 }
 
-async function toGraphError(res: Response): Promise<GraphError> {
+/** Short name for a request, shown in otherwise unexplained errors: "GET item (drives)", "PUT content (me)". */
+function requestLabel(method: string, path: string) {
+  return `${method} ${path.endsWith('/content') ? 'content' : 'item'} (${path.startsWith('/me/') ? 'me' : 'drives'})`
+}
+
+async function toGraphError(res: Response, label: string): Promise<GraphError> {
   let code = ''
   let detail = ''
   try {
@@ -152,8 +157,13 @@ async function toGraphError(res: Response): Promise<GraphError> {
         return new GraphError('server', 'Excel is having trouble right now. Try again in a moment.', res.status, code)
       }
       if (detail) console.warn('[graph]', detail)
-      // Status and code shown so a screenshot is enough to tell what went wrong.
-      return new GraphError('unknown', `Excel rejected the request (${res.status}${code ? ` ${code}` : ''}).`, res.status, code)
+      // Status, code, request and Microsoft's own words, so a screenshot is enough to tell what went wrong.
+      return new GraphError(
+        'unknown',
+        `Excel rejected the request (${res.status}${code ? ` ${code}` : ''}, ${label}${detail ? `: ${detail.slice(0, 160)}` : ''}).`,
+        res.status,
+        code,
+      )
   }
 }
 
