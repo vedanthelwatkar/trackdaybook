@@ -665,6 +665,23 @@ test.describe('keyboard and accessibility', () => {
   }
 })
 
+test.describe('framing', () => {
+  test('never boots inside a frame (e.g. a hidden sign-in iframe), so copies of the app can never nest', async ({ page }) => {
+    await start(page)
+    await expect(page.getByRole('tab', { name: 'Expenses' })).toBeVisible()
+    await page.evaluate(() => {
+      const f = document.createElement('iframe')
+      f.src = '/?framed-test'
+      f.id = 'probe'
+      document.body.append(f)
+      return new Promise((r) => f.addEventListener('load', r))
+    })
+    const frame = page.frameLocator('#probe')
+    await page.waitForTimeout(1500)
+    await expect(frame.locator('#root')).toBeEmpty()
+  })
+})
+
 test.describe('PWA', () => {
   test('manifest, icons, service worker and reminder file are served', async ({ request }) => {
     const manifest = await (await request.get('/manifest.webmanifest')).json()

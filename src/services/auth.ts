@@ -133,7 +133,16 @@ export function createMsalAuth(): Auth {
       const acc = account()
       if (!acc) throw new GraphError('auth', 'Not connected to Microsoft.')
       try {
-        const result = await msal.acquireTokenSilent({ scopes: SCOPES, account: acc })
+        // Never fall back to MSAL's hidden-iframe renewal. That iframe loads this app's own URL, so a
+        // whole second copy of Daybook boots inside it, fetches the workbook and can open an iframe of
+        // its own; on iOS the renewal can't succeed anyway (third-party cookies are blocked), and the
+        // nested copies pile up until Safari kills the page. When the refresh token can't be used,
+        // the reconnect banner asks for one tap instead.
+        const result = await msal.acquireTokenSilent({
+          scopes: SCOPES,
+          account: acc,
+          cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken,
+        })
         return result.accessToken
       } catch (e) {
         if (e instanceof InteractionRequiredAuthError) {

@@ -6,7 +6,17 @@ import { configError as readConfigError } from './services/config'
 import { configureGraph } from './services/graphClient'
 import './index.css'
 
+/** Inside a frame: a hidden sign-in iframe (or someone embedding the site). Daybook never runs there. */
+const framed = (() => {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true // cross-origin parent
+  }
+})()
+
 async function start() {
+  if (framed) return
   let auth: Auth
   let configError: string | null = null
   // The mock branch is statically removed from production builds.
@@ -31,7 +41,7 @@ async function start() {
 void start()
 
 // Installable PWA + instant shell loads. Production only, so development never serves stale code.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !framed && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((e: unknown) => console.warn('[sw] registration failed', e))
   })
