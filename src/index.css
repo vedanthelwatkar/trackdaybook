@@ -21,6 +21,38 @@
   --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Chart colors (Summary tab). Categorical slots in a fixed, CVD-validated order: each category
+   always keeps its slot, so a color means the same thing on every chart. Dark mode has its own
+   steps, validated against the dark card surface. Text never wears these colors. */
+:root {
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #4a3aa7;
+  --series-8: #e34948;
+  --series-rest: #b5b1a8;
+  --chart-grid: #ece9e2;
+  --chart-axis: #d6d1c5;
+  --chart-good: #006300;
+}
+:root.dark {
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --series-rest: #5b5852;
+  --chart-grid: #2a2825;
+  --chart-axis: #403d37;
+  --chart-good: #0ca30c;
+}
+
 /* Dark theme: same roles, night palette. Toggled by the .dark class on <html> (see lib/theme.ts). */
 :root {
   color-scheme: light;

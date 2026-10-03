@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { BookOpenText, CircleNotch, Moon, Sun, Wallet } from '@phosphor-icons/react'
+import { BookOpenText, ChartPieSlice, CircleNotch, Moon, Sun, Wallet } from '@phosphor-icons/react'
 import type { AccountInfo } from '@azure/msal-browser'
 import { ConnectScreen } from './components/ConnectScreen'
 import { LogoMark } from './components/Logo'
 import { ExpensesView } from './components/ExpensesView'
 import { StudyView } from './components/StudyView'
+import { SummaryView } from './components/SummaryView'
 import { useToday } from './hooks/useToday'
 import { applyTheme, currentTheme, type Theme } from './lib/theme'
 import { describeAuthError, type Auth } from './services/auth'
 import { forgetWorkbook } from './services/workbook'
 
-type Tab = 'expenses' | 'study'
+type Tab = 'expenses' | 'study' | 'summary'
 const TABS: { id: Tab; label: string; Icon: typeof Wallet }[] = [
   { id: 'expenses', label: 'Expenses', Icon: Wallet },
   { id: 'study', label: 'Study', Icon: BookOpenText },
+  { id: 'summary', label: 'Summary', Icon: ChartPieSlice },
 ]
 
 export default function App({ auth, configError }: { auth: Auth; configError: string | null }) {
@@ -93,12 +95,14 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
     expenses: null,
     study: null,
+    summary: null,
   })
 
   // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   const onTabKey = (e: ReactKeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    const next: Tab = tab === 'expenses' ? 'study' : 'expenses'
+    const i = TABS.findIndex((t) => t.id === tab)
+    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]!.id
     setTab(next)
     tabRefs.current[next]?.focus()
   }
@@ -129,6 +133,8 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
                   day={day}
                   onAuthLost={onAuthLost}
                 />
+              ) : id === 'summary' ? (
+                <SummaryView active={tab === 'summary'} onAuthLost={onAuthLost} />
               ) : (
                 <StudyView
                   focusToken={focusRequest.tab === id ? focusRequest.n : 0}
@@ -149,12 +155,12 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
           role="tablist"
           aria-label="Daybook"
           onKeyDown={onTabKey}
-          className="relative mx-auto grid max-w-[18rem] grid-cols-2 rounded-2xl border border-line bg-card/85 p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.25)] backdrop-blur-md"
+          className="relative mx-auto grid max-w-[22rem] grid-cols-3 rounded-2xl border border-line bg-card/85 p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.25)] backdrop-blur-md"
         >
           <span
             aria-hidden
-            className="absolute top-1.5 bottom-1.5 left-1.5 w-[calc(50%-0.375rem)] rounded-xl bg-ink transition-transform duration-400 ease-out-soft"
-            style={{ transform: tab === 'study' ? 'translateX(100%)' : 'none' }}
+            className="absolute top-1.5 bottom-1.5 left-1.5 w-[calc((100%-0.75rem)/3)] rounded-xl bg-ink transition-transform duration-400 ease-out-soft"
+            style={{ transform: `translateX(${TABS.findIndex((t) => t.id === tab) * 100}%)` }}
           />
           {TABS.map(({ id, label, Icon }) => (
             <button
@@ -172,7 +178,7 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
                 setTab(id)
                 setFocusRequest((r) => ({ tab: id, n: r.n + 1 }))
               }}
-              className={`relative z-10 flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors duration-300 ${tab === id ? 'text-paper' : 'text-muted hover:text-ink'}`}
+              className={`relative z-10 flex h-11 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium min-[360px]:text-sm transition-colors duration-300 ${tab === id ? 'text-paper' : 'text-muted hover:text-ink'}`}
             >
               <Icon size={17} weight={tab === id ? 'fill' : 'regular'} aria-hidden />
               {label}

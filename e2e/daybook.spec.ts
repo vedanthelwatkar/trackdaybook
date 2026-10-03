@@ -300,6 +300,7 @@ test.describe('failures never lose input', () => {
   test('network failure keeps the entry; retry saves it once', async ({ page }, info) => {
     await start(page)
     const p = panel(page, 'expenses')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0') // the failure below is for the save, not the first load
     await fillExpense(page, '500', 'Food', 'Dinner')
     await fake.failNext(page, 0)
     await p.getByRole('button', { name: 'Add expense' }).click()
@@ -352,6 +353,7 @@ test.describe('failures never lose input', () => {
   test('session expiry: draft survives reconnect and is saved once', async ({ page }, info) => {
     await start(page)
     const p = panel(page, 'expenses')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0') // the 401 below is for the save, not the first load
     await fillExpense(page, '500', 'Food', 'Dinner')
     await fake.failNext(page, 401)
     await p.getByRole('button', { name: 'Add expense' }).click()
@@ -648,7 +650,7 @@ test.describe('keyboard and accessibility', () => {
     expect(seen.tab).not.toBe('none')
   })
 
-  for (const screen of ['connect', 'expenses', 'study'] as const) {
+  for (const screen of ['connect', 'expenses', 'study', 'summary'] as const) {
     test(`no serious accessibility violations: ${screen}`, async ({ page }) => {
       // Measure settled colours, not mid-fade-in (the app shortens animations under reduced motion).
       await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -658,11 +660,68 @@ test.describe('keyboard and accessibility', () => {
         await openTab(page, 'Study')
         await addSession(page, 'React', '45m')
       }
+      if (screen === 'summary') {
+        await openTab(page, 'Summary')
+        await expect(panel(page, 'summary').getByText('Where it went')).toBeVisible()
+      }
       const results = await new AxeBuilder({ page }).analyze()
       const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
       expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
     })
   }
+})
+
+test.describe('summary', () => {
+  test('month and year totals, categories, savings split out, table view', async ({ page }) => {
+    await page.clock.install({ time: new Date(2026, 9, 3, 15, 0) })
+    await start(page, {
+      sheets: {
+        'Sep 2026 - Expenses': [EXPENSE_HEADERS, ['30/09/2026', 400, 0, 0, 0, 0, 0, 0, 0, 400, JSON.stringify([{ id: 'a', item: 'Coffee', amount: 400, category: 'Food', payment: 'UPI', time: '09:00' }])]],
+      },
+    })
+    await addExpense(page, '300', 'Food', 'Lunch')
+    await addExpense(page, '1000', 'Savings', 'SIP')
+    await openTab(page, 'Summary')
+    const p = panel(page, 'summary')
+
+    await expect(p.getByText('Spent in October 2026')).toBeVisible()
+    await expect(p.getByText('₹300', { exact: true }).first()).toBeVisible()
+    await expect(p.getByText('25% less than September')).toBeVisible()
+    await expect(p.getByText('Saved (not counted)')).toBeVisible()
+    await expect(p.getByText(/^Nothing on Vehicle/)).toBeVisible()
+
+    await p.getByRole('checkbox', { name: 'Include savings' }).check()
+    await expect(p.getByText('Spent and saved in October 2026')).toBeVisible()
+    await expect(p.getByText('₹1,300', { exact: true }).first()).toBeVisible()
+
+    // Every chart value is readable without hovering.
+    await p.getByRole('button', { name: /as a table/ }).first().click()
+    await expect(p.getByRole('cell', { name: /3 Oct/ })).toBeVisible()
+    await expect(p.getByRole('cell', { name: '₹1,300' })).toBeVisible()
+
+    await p.getByRole('radio', { name: 'Year' }).click()
+    await expect(p.getByText('Spent and saved in 2026')).toBeVisible()
+    await expect(p.getByText('₹1,700', { exact: true }).first()).toBeVisible()
+    await p.getByRole('button', { name: 'Previous year' }).click()
+    await expect(p.getByText('Spent and saved in 2025')).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Next year' })).toBeEnabled()
+    await p.getByRole('button', { name: 'Next year' }).click()
+    await expect(p.getByRole('button', { name: 'Next year' })).toBeDisabled()
+
+    await p.getByRole('radio', { name: 'Study' }).click()
+    await expect(p.getByText('Studied in 2026', { exact: true })).toBeVisible()
+    await expect(p.getByText('Nothing studied in 2026.')).toBeVisible()
+  })
+
+  test('opening Summary downloads nothing new; it picks up entries added since', async ({ page }) => {
+    await start(page)
+    await openTab(page, 'Summary')
+    await expect(panel(page, 'summary').getByText(/^Spent in/)).toBeVisible()
+    await openTab(page, 'Expenses')
+    await addExpense(page, '250', 'Shopping', 'Shirt')
+    await openTab(page, 'Summary')
+    await expect(panel(page, 'summary').getByText('Shirt')).toBeVisible()
+  })
 })
 
 test.describe('framing', () => {

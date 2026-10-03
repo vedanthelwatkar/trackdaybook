@@ -21,7 +21,7 @@ export async function start(page: Page, opts: { signedIn?: boolean; sheets?: She
   await page.goto('/')
 }
 
-export const panel = (page: Page, tab: 'expenses' | 'study') => page.locator(`#panel-${tab}`)
+export const panel = (page: Page, tab: 'expenses' | 'study' | 'summary') => page.locator(`#panel-${tab}`)
 
 /** The final (screen-reader) value of today's big number in a tab. */
 export const todayTotal = (page: Page, tab: 'expenses' | 'study') =>
@@ -29,7 +29,7 @@ export const todayTotal = (page: Page, tab: 'expenses' | 'study') =>
 
 export const monthTotal = (page: Page) => page.getByTestId('month-total').locator('.sr-only')
 
-export async function openTab(page: Page, name: 'Expenses' | 'Study') {
+export async function openTab(page: Page, name: 'Expenses' | 'Study' | 'Summary') {
   await page.locator('body').click({ position: { x: 5, y: 5 } }) // dismiss the "keyboard" (blur) so the tab bar is back
   await page.getByRole('tab', { name }).click()
 }
