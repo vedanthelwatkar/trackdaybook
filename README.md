@@ -78,7 +78,7 @@ tap "Add expense"
 
 ### Workbook structure
 
-One sheet pair per month, created automatically the first time you save in that month: `Sep 2026 - Expenses`, `Sep 2026 - Study`, then `Oct 2026 - …`, and so on. The month comes from the device's local date, so months and years roll over on their own (Dec 31 → Jan 1 goes to `Jan 2027 - …`). Existing sheets, including ones Daybook didn't create, are left alone.
+One sheet pair per month, created automatically the first time you save in that month: `Sep 2026 - Expenses`, `Sep 2026 - Study`, then `Oct 2026 - …`, and so on. The month comes from the device's local date, so months and years roll over on their own (Dec 31 → Jan 1 goes to `Jan 2027 - …`). Month sheets are kept newest first (`Oct 2026 - Expenses`, `Oct 2026 - Study`, `Sep 2026 - …`), so the current month is the first tab; other sheets, including ones Daybook didn't create, follow in their own order and their contents are left alone.
 
 **Expenses:** one row per day.
 

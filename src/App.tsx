@@ -155,7 +155,7 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
           role="tablist"
           aria-label="Daybook"
           onKeyDown={onTabKey}
-          className="relative mx-auto grid max-w-[22rem] grid-cols-3 rounded-2xl border border-line bg-card/85 p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.25)] backdrop-blur-md"
+          className="relative mx-auto grid max-w-[13.5rem] grid-cols-3 rounded-2xl border border-line bg-card/85 p-1.5 shadow-[0_18px_40px_-20px_rgba(28,27,24,0.25)] backdrop-blur-md"
         >
           <span
             aria-hidden
@@ -173,15 +173,16 @@ function Shell({ account, sessionExpired, onAuthLost, onReconnect, onSignOut }: 
               role="tab"
               aria-selected={tab === id}
               aria-controls={`panel-${id}`}
+              aria-label={label}
+              title={label}
               tabIndex={tab === id ? 0 : -1}
               onClick={() => {
                 setTab(id)
                 setFocusRequest((r) => ({ tab: id, n: r.n + 1 }))
               }}
-              className={`relative z-10 flex h-11 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium min-[360px]:text-sm transition-colors duration-300 ${tab === id ? 'text-paper' : 'text-muted hover:text-ink'}`}
+              className={`relative z-10 flex h-12 items-center justify-center rounded-xl transition-colors duration-300 ${tab === id ? 'text-paper' : 'text-muted hover:text-ink'}`}
             >
-              <Icon size={17} weight={tab === id ? 'fill' : 'regular'} aria-hidden />
-              {label}
+              <Icon size={22} weight={tab === id ? 'fill' : 'regular'} aria-hidden />
             </button>
           ))}
         </div>

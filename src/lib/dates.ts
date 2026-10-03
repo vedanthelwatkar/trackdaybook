@@ -19,6 +19,17 @@ export function monthLabel(now: Date): string {
 
 export type SheetKind = 'Expenses' | 'Study'
 
+/**
+ * Where a sheet goes in the workbook: month sheets newest first, Expenses before Study within a
+ * month. Bigger sorts first; null for sheets that aren't Daybook month sheets.
+ */
+export function monthSheetRank(name: string): number | null {
+  const m = /^([A-Z][a-z]{2}) (\d{4}) - (Expenses|Study)$/.exec(name)
+  const month = m ? MONTHS.indexOf(m[1]!) : -1
+  if (!m || month === -1) return null
+  return (Number(m[2]) * 12 + month) * 2 + (m[3] === 'Expenses' ? 1 : 0)
+}
+
 export function sheetName(kind: SheetKind, now: Date): string {
   return `${monthLabel(now)} - ${kind}`
 }

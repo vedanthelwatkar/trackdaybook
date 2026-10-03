@@ -46,7 +46,7 @@ describe('the OneDrive file', () => {
   it('creates this month’s sheet with headers on first write, leaving existing sheets alone', async () => {
     await addExpense({ id: id(), amount: 450, category: 'Food', payment: 'Cash', item: 'Starbucks' }, SEP30(9, 5))
     const s = sheets()
-    expect(Object.keys(s)).toEqual(['Sheet1', EXP])
+    expect(Object.keys(s)).toEqual([EXP, 'Sheet1']) // month sheets first, other sheets after
     expect(s[EXP]![0]).toEqual(EXPENSE_HEADERS)
     expect(s[EXP]![1]!.slice(0, 10)).toEqual(['30/09/2026', 450, 0, 0, 0, 0, 0, 0, 0, 450])
   })
@@ -146,6 +146,36 @@ describe('the OneDrive file', () => {
     expect((await loadExpenses(SEP30())).todayTotal).toBe(0)
   })
 
+  it('keeps month sheets newest first, Expenses before Study, other sheets after them', async () => {
+    setup({
+      'Notes': [['mine']],
+      [EXP]: [EXPENSE_HEADERS, expRow(50)],
+      [STU]: [STUDY_HEADERS, ['30/09/2026', 30, '[]']],
+    })
+    await addSession({ id: id(), topic: 'React', duration: 30 }, OCT1)
+    await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, OCT1)
+    expect(Object.keys(sheets())).toEqual(['Oct 2026 - Expenses', 'Oct 2026 - Study', EXP, STU, 'Notes'])
+    // A backdated entry in an older month slots in by date, not at the front.
+    await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'y', at: new Date(2026, 7, 20) }, OCT1)
+    expect(Object.keys(sheets())).toEqual(['Oct 2026 - Expenses', 'Oct 2026 - Study', EXP, STU, 'Aug 2026 - Expenses', 'Notes'])
+  })
+
+  it('puts an existing workbook in order when it opens, once, and leaves an ordered one alone', async () => {
+    setup({
+      [EXP]: [EXPENSE_HEADERS, expRow(50)],
+      [STU]: [STUDY_HEADERS, ['30/09/2026', 30, '[]']],
+      'Oct 2026 - Expenses': [EXPENSE_HEADERS, ['01/10/2026', 5, 0, 0, 0, 0, 0, 0, 0, 5, '[]']],
+    })
+    await loadExpensesWithAutopay(OCT1)
+    expect(Object.keys(sheets())).toEqual(['Oct 2026 - Expenses', EXP, STU])
+    expect(sheets()['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 5]) // data untouched
+    const puts = fake.calls.filter((c) => c === 'PUT content').length
+    expect(puts).toBe(1)
+    forgetWorkbook()
+    await loadExpensesWithAutopay(OCT1)
+    expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(puts) // already in order: no upload
+  })
+
   it('saves straight onto the copy already loaded, without asking for the version again', async () => {
     await loadExpenses(SEP30())
     fake.calls.length = 0
@@ -202,7 +232,7 @@ describe('the OneDrive file', () => {
 
     await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
     const after = XLSX.read(fromBase64(fake.state.file!.base64), { type: 'array', cellStyles: true })
-    expect(after.SheetNames).toEqual(['Notes', EXP])
+    expect(after.SheetNames).toEqual([EXP, 'Notes']) // month sheets first; Notes keeps its contents
     expect(after.Sheets.Notes!.B2!.f).toBe('B1-500')
     expect(after.Sheets.Notes!['!cols']![0]!.wch).toBe(30)
     expect(base64ToSheets(fake.state.file!.base64)[EXP]![1]).toEqual(['29/09/2026', 10, 0, 0, 0, 0, 0, 0, 0, 10, '[]'])

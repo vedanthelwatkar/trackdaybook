@@ -158,12 +158,15 @@ export function ColumnChart({
   axisFormat,
   height = 168,
   ariaLabel,
+  average,
 }: {
   columns: Column[]
   format: (n: number) => string
   axisFormat: (n: number) => string
   height?: number
   ariaLabel: string
+  /** Draws a labelled hairline at this value (the period's average). */
+  average?: number
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
@@ -251,6 +254,14 @@ export function ColumnChart({
             </g>
           )
         })}
+        {average !== undefined && average > 0 && max > 0 && (
+          <g aria-hidden>
+            <line x1={axisW} x2={width} y1={y(average)} y2={y(average)} stroke="var(--color-muted)" strokeWidth={1} opacity={0.7} />
+            <text x={width - 2} y={y(average) - 4} textAnchor="end" className="fill-muted text-[10px] tabular">
+              avg {axisFormat(average)}
+            </text>
+          </g>
+        )}
         {peak >= 0 && active === null && (
           <text
             x={Math.min(Math.max(axisW + band * peak + band / 2, axisW + 20), width - 20)}

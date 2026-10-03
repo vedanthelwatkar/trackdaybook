@@ -3,7 +3,7 @@ import { isRecord, readJsonArray } from './cells'
 import { DETAILS_COL, loadExpenses, writeEntry, type Category, type ExpenseSnapshot, type PaymentMethod, type UpiApp } from './expenses'
 import { isGraphError } from './graphClient'
 import { findRow } from './sheets'
-import { readBook, serialized, transact, type Book } from './workbook'
+import { ensureMonthSheetOrder, readBook, serialized, transact, type Book } from './workbook'
 
 /** A fixed amount that leaves your account every day on its own, e.g. a UPI autopay. */
 export interface Autopay {
@@ -100,6 +100,12 @@ export async function loadExpensesWithAutopay(now = new Date(), day = now): Prom
   } catch (e) {
     if (isGraphError(e, 'auth')) throw e
     console.warn('[autopay] not applied this time', e)
+  }
+  try {
+    await ensureMonthSheetOrder()
+  } catch (e) {
+    if (isGraphError(e, 'auth')) throw e
+    console.warn('[workbook] sheet order not fixed this time', e) // cosmetic: never blocks loading
   }
   return loadExpenses(day)
 }

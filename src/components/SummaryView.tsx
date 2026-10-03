@@ -85,11 +85,12 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
 
   return (
     <div className="space-y-5">
-      <header className="animate-rise">
-        <p className="eyebrow">Summary</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+      <header className="animate-rise space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="eyebrow">Summary</p>
           <Segmented
             label="Period"
+            size="sm"
             value={period.kind}
             options={[
               ['month', 'Month'],
@@ -97,46 +98,39 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
             ]}
             onChange={setKind}
           />
-          <div className="flex items-center rounded-full border border-line bg-card/60">
-            <button
-              type="button"
-              aria-label={`Previous ${period.kind}`}
-              onClick={() => setPeriod(previousPeriod(period))}
-              className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:text-ink"
-            >
-              <CaretLeft size={14} weight="bold" aria-hidden />
-            </button>
-            <span className="min-w-[7.5rem] text-center text-sm font-medium text-ink" aria-live="polite">
-              {periodLabel(period)}
-            </span>
-            <button
-              type="button"
-              aria-label={`Next ${period.kind}`}
-              disabled={isAfterNow(next)}
-              onClick={() => setPeriod(next)}
-              className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:text-ink disabled:opacity-30"
-            >
-              <CaretRight size={14} weight="bold" aria-hidden />
-            </button>
-          </div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Segmented
-            label="Show"
-            value={view}
-            options={[
-              ['expenses', 'Expenses'],
-              ['study', 'Study'],
-            ]}
-            onChange={setView}
-          />
-          {view === 'expenses' && (
-            <label className="flex h-9 cursor-pointer items-center gap-2 rounded-full border border-line bg-card/60 px-3.5 text-sm text-ink-soft select-none">
-              <input type="checkbox" checked={withSavings} onChange={(e) => setWithSavings(e.target.checked)} className="size-4 accent-[var(--color-ink)]" />
-              Include savings
-            </label>
-          )}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-label={`Previous ${period.kind}`}
+            onClick={() => setPeriod(previousPeriod(period))}
+            className="grid size-10 shrink-0 place-items-center rounded-full border border-line bg-card/60 text-ink-soft transition-colors hover:border-line-strong hover:text-ink active:scale-95"
+          >
+            <CaretLeft size={16} weight="bold" aria-hidden />
+          </button>
+          <h2 className="min-w-0 truncate text-center font-serif text-[2rem] leading-none tracking-[-0.01em]" aria-live="polite">
+            {periodLabel(period)}
+          </h2>
+          <button
+            type="button"
+            aria-label={`Next ${period.kind}`}
+            disabled={isAfterNow(next)}
+            onClick={() => setPeriod(next)}
+            className="grid size-10 shrink-0 place-items-center rounded-full border border-line bg-card/60 text-ink-soft transition-colors hover:border-line-strong hover:text-ink active:scale-95 disabled:opacity-30 disabled:active:scale-100"
+          >
+            <CaretRight size={16} weight="bold" aria-hidden />
+          </button>
         </div>
+        <Segmented
+          label="Show"
+          stretch
+          value={view}
+          options={[
+            ['expenses', 'Expenses'],
+            ['study', 'Study'],
+          ]}
+          onChange={setView}
+        />
       </header>
 
       {error !== null && <LoadError message={describeError(error)} onRetry={() => setAttempt((n) => n + 1)} />}
@@ -146,7 +140,13 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
       ) : (
         <div className={`space-y-4 transition-opacity duration-200 ${stale ? 'opacity-50' : ''}`} aria-busy={stale}>
           {view === 'expenses' ? (
-            <ExpensesSummary s={withSavings ? shown.expenses : shown.spending} withSavings={withSavings} period={shown.period} prevLabel={prevLabel} />
+            <ExpensesSummary
+              s={withSavings ? shown.expenses : shown.spending}
+              withSavings={withSavings}
+              onToggleSavings={() => setWithSavings((v) => !v)}
+              period={shown.period}
+              prevLabel={prevLabel}
+            />
           ) : (
             <StudySummaryView s={shown.study} period={shown.period} prevLabel={prevLabel} />
           )}
@@ -156,9 +156,16 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
   )
 }
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+function Segmented<T extends string>({ label, value, options, onChange, size = 'md', stretch = false }: {
+  label: string
+  value: T
+  options: [T, string][]
+  onChange: (v: T) => void
+  size?: 'sm' | 'md'
+  stretch?: boolean
+}) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-full border border-line bg-card/60 p-0.5">
+    <div role="radiogroup" aria-label={label} className={`${stretch ? 'grid grid-flow-col auto-cols-fr' : 'flex'} rounded-full border border-line bg-card/60 p-0.5`}>
       {options.map(([v, text]) => (
         <button
           key={v}
@@ -166,7 +173,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
           role="radio"
           aria-checked={value === v}
           onClick={() => onChange(v)}
-          className={`h-8 rounded-full px-3.5 text-sm transition-colors duration-200 ${value === v ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`}
+          className={`${size === 'sm' ? 'h-7 px-3 text-[13px]' : 'h-9 px-4 text-sm'} rounded-full transition-colors duration-200 ${value === v ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`}
         >
           {text}
         </button>
@@ -175,17 +182,72 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
   )
 }
 
-function Hero({ label, value, delta }: { label: string; value: string; delta: ReactNode }) {
+function HeroCard({ label, value, delta, action, children }: { label: string; value: string; delta: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="animate-rise pt-1">
-      <p className="text-[3rem] leading-none font-semibold tracking-[-0.03em] text-ink">{value}</p>
-      <p className="mt-2 text-sm text-muted">{label}</p>
-      <p className="mt-1 text-xs text-muted">{delta}</p>
+    <section className="animate-rise rounded-2xl border border-line bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="text-sm text-muted">{label}</p>
+        {action}
+      </div>
+      <p className="mt-2 text-[2.75rem] leading-none font-semibold tracking-[-0.03em] text-ink">{value}</p>
+      <p className="mt-3 inline-flex rounded-full bg-paper px-2.5 py-1 text-xs text-ink-soft">{delta}</p>
+      {children}
+    </section>
+  )
+}
+
+/** On/off switch (role=switch) styled for the hero card. */
+function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={onChange} className="flex shrink-0 items-center gap-2 text-xs text-muted">
+      {label}
+      <span className={`relative h-5 w-9 rounded-full transition-colors duration-200 ${checked ? 'bg-ink' : 'bg-line-strong'}`} aria-hidden>
+        <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-card shadow-sm transition-transform duration-200 ease-out-soft ${checked ? 'translate-x-4' : ''}`} />
+      </span>
+    </button>
+  )
+}
+
+/** Spent vs saved as one thin two-part bar, with a legend that carries the values. */
+function SplitBar({ spent, saved }: { spent: number; saved: number }) {
+  const total = spent + saved
+  if (saved <= 0 || total <= 0) return null
+  const spentPct = (spent / total) * 100
+  return (
+    <div className="mt-5">
+      <div className="flex h-2 gap-[2px] overflow-hidden rounded-full" aria-hidden>
+        {spent > 0 && <span className="h-full rounded-l-full" style={{ width: `${spentPct}%`, background: 'var(--series-1)' }} />}
+        <span className={`h-full flex-1 ${spent > 0 ? 'rounded-r-full' : 'rounded-full'}`} style={{ background: 'var(--series-3)' }} />
+      </div>
+      <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+        <div className="flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px]" style={{ background: 'var(--series-1)' }} aria-hidden />
+          <dt className="text-muted">Spent</dt>
+          <dd className="font-medium text-ink tabular">{formatINR(spent)}</dd>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px]" style={{ background: 'var(--series-3)' }} aria-hidden />
+          <dt className="text-muted">Saved</dt>
+          <dd className="font-medium text-ink tabular">{formatINR(saved)}</dd>
+        </div>
+      </dl>
     </div>
   )
 }
 
-function ExpensesSummary({ s, withSavings, period, prevLabel }: { s: ExpenseSummary; withSavings: boolean; period: Period; prevLabel: string }) {
+/** Mean of the buckets that have happened (days so far this month, months so far this year). */
+const averageOf = (buckets: { value: number; future?: boolean }[]) => {
+  const past = buckets.filter((b) => !b.future)
+  return past.length ? past.reduce((a, b) => a + b.value, 0) / past.length : 0
+}
+
+function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel }: {
+  s: ExpenseSummary
+  withSavings: boolean
+  onToggleSavings: () => void
+  period: Period
+  prevLabel: string
+}) {
   const by = period.kind === 'month' ? 'day' : 'month'
   const what = withSavings ? 'Spent and saved' : 'Spent'
   const cats = s.byCategory.filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount)
@@ -204,13 +266,19 @@ function ExpensesSummary({ s, withSavings, period, prevLabel }: { s: ExpenseSumm
 
   return (
     <>
-      <Hero label={`${what} in ${periodLabel(period)}`} value={formatINR(s.total)} delta={<Delta now={s.total} before={s.previousTotal} label={prevLabel} />} />
+      <HeroCard
+        label={`${what} in ${periodLabel(period)}`}
+        value={formatINR(s.total)}
+        delta={<Delta now={s.total} before={s.previousTotal} label={prevLabel} />}
+        action={<Switch label="Include savings" checked={withSavings} onChange={onToggleSavings} />}
+      >
+        <SplitBar spent={s.spent} saved={s.saved} />
+      </HeroCard>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <StatTile label={withSavings ? 'Of which saved' : 'Saved (not counted)'} value={formatINR(s.saved)} />
-        <StatTile label="Per day" value={formatINR(Math.round(s.perDay))} note="on average so far" />
-        <StatTile label="Entries" value={String(s.entries)} note={`on ${s.activeDays} ${s.activeDays === 1 ? 'day' : 'days'}`} />
-        <StatTile label="Biggest day" value={s.biggest ? formatINR(s.biggest.value) : '–'} note={s.biggest?.title} />
+      <div className="grid grid-cols-3 gap-2">
+        <StatTile label="Per day" value={compactINR(s.perDay)} note="average" />
+        <StatTile label="Biggest day" value={s.biggest ? compactINR(s.biggest.value) : '–'} note={s.biggest?.title.replace(/^\w+, /, '')} />
+        <StatTile label="Entries" value={String(s.entries)} note={`${s.activeDays} ${s.activeDays === 1 ? 'day' : 'days'}`} />
       </div>
 
       <ChartCard
@@ -218,7 +286,13 @@ function ExpensesSummary({ s, withSavings, period, prevLabel }: { s: ExpenseSumm
         subtitle={period.kind === 'month' ? 'Tap a bar for the day' : 'Tap a bar for the month'}
         table={{ columns: [by === 'day' ? 'Day' : 'Month', 'Amount'], rows: s.overTime.filter((b) => !b.future).map((b) => [b.title, formatINR(b.value)]) }}
       >
-        <ColumnChart columns={s.overTime} format={formatINR} axisFormat={compactINR} ariaLabel={`${what} by ${by} in ${periodLabel(period)}`} />
+        <ColumnChart
+          columns={s.overTime}
+          format={formatINR}
+          axisFormat={compactINR}
+          average={averageOf(s.overTime)}
+          ariaLabel={`${what} by ${by} in ${periodLabel(period)}`}
+        />
       </ChartCard>
 
       <ChartCard title="Where it went" subtitle="By category">
@@ -241,6 +315,8 @@ function ExpensesSummary({ s, withSavings, period, prevLabel }: { s: ExpenseSumm
         )}
       </ChartCard>
 
+      {/* minmax(0,1fr): a chart never pushes its card wider than the screen. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 [&>*]:min-w-0">
       <ChartCard title="How you paid">
         <BarList
           rows={payments.map((p) => ({ key: p.method, label: p.method, value: p.amount, note: p.amount ? pct(p.amount) : undefined }))}
@@ -262,6 +338,7 @@ function ExpensesSummary({ s, withSavings, period, prevLabel }: { s: ExpenseSumm
           ariaLabel="Average spending per weekday"
         />
       </ChartCard>
+      </div>
 
       <ChartCard title="Biggest expenses">
         {s.top.length === 0 ? (
@@ -301,17 +378,16 @@ function StudySummaryView({ s, period, prevLabel }: { s: StudySummary; period: P
   const restTopics = s.topics.slice(8)
   return (
     <>
-      <Hero
+      <HeroCard
         label={`Studied in ${periodLabel(period)}`}
         value={formatDuration(s.minutes)}
         delta={<Delta now={s.minutes} before={s.previousMinutes} label={prevLabel} upIsGood />}
       />
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <StatTile label="Days studied" value={String(s.activeDays)} />
+      <div className="grid grid-cols-3 gap-2">
+        <StatTile label="Days" value={String(s.activeDays)} note={s.activeDays ? `${formatDuration(s.perActiveDay)} each` : 'studied'} />
         <StatTile label="Sessions" value={String(s.sessions)} />
-        <StatTile label="Per study day" value={s.activeDays ? formatDuration(s.perActiveDay) : '–'} note="on average" />
-        <StatTile label="Longest streak" value={`${s.longestStreak} ${s.longestStreak === 1 ? 'day' : 'days'}`} />
+        <StatTile label="Best streak" value={String(s.longestStreak)} note={s.longestStreak === 1 ? 'day' : 'days'} />
       </div>
 
       <ChartCard
@@ -319,7 +395,13 @@ function StudySummaryView({ s, period, prevLabel }: { s: StudySummary; period: P
         subtitle={period.kind === 'month' ? 'Tap a bar for the day' : 'Tap a bar for the month'}
         table={{ columns: [by === 'day' ? 'Day' : 'Month', 'Time'], rows: s.overTime.filter((b) => !b.future).map((b) => [b.title, formatDuration(b.value)]) }}
       >
-        <ColumnChart columns={s.overTime} format={formatDuration} axisFormat={compactMinutes} ariaLabel={`Study time by ${by} in ${periodLabel(period)}`} />
+        <ColumnChart
+          columns={s.overTime}
+          format={formatDuration}
+          axisFormat={compactMinutes}
+          average={averageOf(s.overTime)}
+          ariaLabel={`Study time by ${by} in ${periodLabel(period)}`}
+        />
       </ChartCard>
 
       <ChartCard title="Topics" subtitle={s.topics.length ? `${s.topics.length} ${s.topics.length === 1 ? 'topic' : 'topics'}` : undefined}>
@@ -341,9 +423,9 @@ function StudySummaryView({ s, period, prevLabel }: { s: StudySummary; period: P
 function SummarySkeleton() {
   return (
     <div className="space-y-4" aria-busy>
-      <Skeleton className="block h-14 w-48" />
-      <div className="grid grid-cols-2 gap-2.5">
-        {[0, 1, 2, 3].map((i) => (
+      <Skeleton className="block h-44 w-full rounded-2xl" />
+      <div className="grid grid-cols-3 gap-2">
+        {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="block h-[4.75rem] w-full rounded-2xl" />
         ))}
       </div>

@@ -10,6 +10,7 @@ import { currentVersion, downloadVersion, forgetFile, uploadIfUnchanged } from '
 import { clearCachedFile, loadCachedFile, saveCachedFile } from './fileCache'
 import { GraphError, isGraphError } from './graphClient'
 import type { Row, RowPatch, SheetData } from './sheets'
+import { monthSheetRank } from '../lib/dates'
 
 type XLSXModule = typeof import('xlsx')
 let xlsxModule: Promise<XLSXModule> | null = null
@@ -119,7 +120,41 @@ export class Book {
     ws['!ref'] = utils.encode_range(range)
   }
 
+  /**
+   * Month sheets newest first ("Oct 2026 - Expenses", "Oct 2026 - Study", "Sep 2026 - …"), so the
+   * current month is the first tab in Excel. Other sheets follow in their own order. Skipped when
+   * the workbook has sheet-scoped defined names, which point at sheet positions.
+   */
+  /** The sheet order `orderMonthSheets` would produce, or null when nothing needs to move. */
+  private monthSheetOrder() {
+    const wb = this.wb
+    if ((wb.Workbook?.Names ?? []).some((n) => n.Sheet !== undefined && n.Sheet !== null)) return null
+    const sheets = wb.SheetNames.map((name, i) => ({ name, i, rank: monthSheetRank(name) }))
+    const months = sheets.filter((x) => x.rank !== null).sort((a, b) => b.rank! - a.rank!)
+    const next = [...months, ...sheets.filter((x) => x.rank === null)]
+    return next.every((x, i) => x.i === i) ? null : next
+  }
+
+  /** True when the month sheets are out of order (e.g. a workbook from before this ordering). */
+  get monthSheetsOutOfOrder(): boolean {
+    return this.monthSheetOrder() !== null
+  }
+
+  private orderMonthSheets() {
+    const wb = this.wb
+    const next = this.monthSheetOrder()
+    if (!next) return
+    wb.SheetNames = next.map((x) => x.name)
+    // Per-sheet properties (e.g. hidden) are stored by position: move them with their sheets.
+    const props = wb.Workbook?.Sheets
+    if (props) wb.Workbook!.Sheets = next.map((x) => props[x.i] ?? { name: x.name })
+    // Open on the first tab, the newest month.
+    const view = wb.Workbook?.Views?.[0]
+    if (view) (view as { activeTab?: number }).activeTab = 0
+  }
+
   toBytes(): ArrayBuffer {
+    this.orderMonthSheets()
     // SheetJS also walks every sheet's declared range when saving; shrink them all first.
     for (const ws of Object.values(this.wb.Sheets)) {
       const used = this.usedRange(ws)
@@ -243,6 +278,16 @@ export async function transact<T>(change: (book: Book) => { result: T; changed: 
       }
     }
   }
+}
+
+/**
+ * Puts existing month sheets newest first when they aren't (a one-off for older workbooks; every
+ * save keeps the order after that). Checks the shared copy first, so it costs nothing when the
+ * order is already right.
+ */
+export async function ensureMonthSheetOrder(): Promise<boolean> {
+  if (!(await readBook()).monthSheetsOutOfOrder) return false
+  return serialized(() => transact((book) => ({ result: true, changed: book.monthSheetsOutOfOrder })))
 }
 
 /** Runs write operations one at a time so two quick submissions can't race each other. */
