@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFakeGraph, fromBase64, toBase64, type FakeGraph, type FakeOptions } from '../dev/fakeGraph'
 import { base64ToSheets, sheetsToBase64, type Sheets } from '../dev/xlsxFixtures'
 import { setFileTarget } from './config'
@@ -116,6 +116,20 @@ describe('the OneDrive file', () => {
     // The working address is remembered: no more rejected calls.
     expect(fake.calls.filter((c) => c.endsWith('drives path'))).toHaveLength(rejected)
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
+  })
+
+  it('gives up on a request that never answers, and a retry starts afresh', async () => {
+    vi.useFakeTimers()
+    try {
+      fake.hangNext()
+      const stuck = loadExpenses(SEP30())
+      const failed = expect(stuck).rejects.toMatchObject({ kind: 'network', message: expect.stringContaining('taking too long') })
+      await vi.advanceTimersByTimeAsync(25_000)
+      await failed
+    } finally {
+      vi.useRealTimers()
+    }
+    expect((await loadExpenses(SEP30())).todayTotal).toBe(0)
   })
 
   it('saves straight onto the copy already loaded, without asking for the version again', async () => {

@@ -27,6 +27,8 @@ export interface FakeOptions {
 export interface FakeGraph {
   fetch: typeof fetch
   state: FakeState
+  /** Make the next request never answer (a stalled connection). */
+  hangNext(): void
   /** Make the next pre-authenticated download fail with this HTTP status. */
   failNextDownload(status: number, code?: string): void
   /** Make the next request fail with this HTTP status (or a network error when status is 0). */
@@ -65,6 +67,7 @@ export function createFakeGraph(
   let version = 1
   let pendingFailure: { status: number; code: string } | null = null
   let downloadFailure: { status: number; code: string } | null = null
+  let hang = false
   let loseWriteResponse = false
   let beforeWrite: ((s: FakeState) => void) | null = null
 
@@ -131,6 +134,10 @@ export function createFakeGraph(
   }
 
   const handler = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (hang) {
+      hang = false
+      return new Promise<Response>(() => {})
+    }
     if (pendingFailure) {
       const { status, code } = pendingFailure
       pendingFailure = null
@@ -150,6 +157,9 @@ export function createFakeGraph(
     fetch: handler as typeof fetch,
     state,
     calls,
+    hangNext() {
+      hang = true
+    },
     failNextDownload(status, code = 'fakeFailure') {
       downloadFailure = { status, code }
     },

@@ -8,6 +8,11 @@ export interface CachedFile {
   bytes: ArrayBuffer
 }
 
+/** iOS WebKit can leave an IndexedDB request unanswered forever; never wait on it longer than this. */
+const TIMEOUT_MS = 1500
+const withTimeout = <T>(p: Promise<T | null>): Promise<T | null> =>
+  Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), TIMEOUT_MS))])
+
 const DB = 'daybook'
 const STORE = 'file'
 const KEY = 'workbook'
@@ -27,7 +32,11 @@ function open(): Promise<IDBDatabase | null> {
   })
 }
 
-async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  return withTimeout(runUnbounded(mode, op))
+}
+
+async function runUnbounded<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
   const db = await open()
   if (!db) return null
   return new Promise((resolve) => {

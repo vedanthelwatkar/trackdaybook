@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isGraphError } from '../services/graphClient'
+import { GraphError, isGraphError } from '../services/graphClient'
 
 const STALE_AFTER_MS = 60_000
+/** A load that hasn't settled by now shows an error with Retry instead of skeletons forever. */
+const GIVE_UP_AFTER_MS = 30_000
+
+function withTimeout<T>(p: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new GraphError('network', 'Excel is taking too long to respond. Check your connection and try again.')),
+      GIVE_UP_AFTER_MS,
+    )
+    p.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
 
 /**
  * Loads a day's snapshot from Excel, reloading when the day changes or when the app
@@ -15,7 +27,7 @@ export function useDayData<T extends { day: string }>(load: () => Promise<T>, da
 
   const fetchNow = useCallback(
     (isCancelled: () => boolean = () => false) =>
-      load().then(
+      withTimeout(load()).then(
         (next) => {
           if (isCancelled()) return
           loadedAt.current = Date.now()

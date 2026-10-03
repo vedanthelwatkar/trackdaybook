@@ -149,6 +149,19 @@ async function parse(bytes: ArrayBuffer): Promise<Book> {
   }
 }
 
+/** Whatever happens underneath (a stalled request, an unanswered token refresh), a fetch of the
+ * file ends: after this long it fails with a retryable error, and a retry starts a fresh one. */
+const FETCH_DEADLINE_MS = 25_000
+function withDeadline<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new GraphError('network', 'Excel is taking too long to respond. Check your connection and try again.')),
+      FETCH_DEADLINE_MS,
+    )
+    task().then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
 let cache: { eTag: string; bytes: ArrayBuffer } | null = null
 const setCache = (next: { eTag: string; bytes: ArrayBuffer }) => {
   cache = next
@@ -158,7 +171,7 @@ let inflight: Promise<{ eTag: string; bytes: ArrayBuffer }> | null = null
 
 /** The latest file bytes + eTag. One metadata call; the download is skipped when the eTag is unchanged. */
 function latest(): Promise<{ eTag: string; bytes: ArrayBuffer }> {
-  inflight ??= (async () => {
+  inflight ??= withDeadline(async () => {
     void loadXLSX() // fetch the spreadsheet library while the file downloads, not after
     // On a fresh launch, the copy kept on the device is read while OneDrive is asked for the version.
     const [version, kept] = await Promise.all([currentVersion(), cache ? null : loadCachedFile()])
@@ -167,7 +180,7 @@ function latest(): Promise<{ eTag: string; bytes: ArrayBuffer }> {
     const bytes = await downloadVersion(version)
     setCache({ eTag: version.eTag, bytes })
     return cache!
-  })().finally(() => (inflight = null))
+  }).finally(() => (inflight = null))
   return inflight
 }
 
