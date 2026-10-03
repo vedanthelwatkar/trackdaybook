@@ -15,6 +15,7 @@ type XLSXModule = typeof import('xlsx')
 let xlsxModule: Promise<XLSXModule> | null = null
 // Loaded on demand so the app shell renders before the spreadsheet library arrives.
 const loadXLSX = () => (xlsxModule ??= import('xlsx'))
+const MAX_SAVE_BYTES = 5 * 1024 * 1024
 
 export class Book {
   private readonly X: XLSXModule
@@ -124,7 +125,16 @@ export class Book {
       const used = this.usedRange(ws)
       if (used) ws['!ref'] = this.X.utils.encode_range(used)
     }
-    return this.X.write(this.wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
+    // SheetJS keeps the theme it read as undecoded bytes and writes them back UTF-8 encoded again,
+    // so every save doubled the non-ASCII font names in Excel's default theme (游ゴシック, 맑은 고딕):
+    // the file reached 42 MB and crashed the tab. Save with SheetJS's own default theme instead.
+    delete (this.wb as { Themes?: unknown }).Themes
+    const bytes = this.X.write(this.wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
+    // The data is a few KB a month; anything this big means something went wrong, so don't upload it.
+    if (bytes.byteLength > MAX_SAVE_BYTES) {
+      throw new GraphError('data', 'Saving would make MyTracker.xlsx unexpectedly large, so nothing was changed.')
+    }
+    return bytes
   }
 }
 

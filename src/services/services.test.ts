@@ -51,6 +51,20 @@ describe('the OneDrive file', () => {
     expect(s[EXP]![1]!.slice(0, 10)).toEqual(['30/09/2026', 450, 0, 0, 0, 0, 0, 0, 0, 450])
   })
 
+  it('doesn’t grow the file on every save when Excel’s theme has non-ASCII font names', async () => {
+    // Excel's default theme lists East Asian fonts; SheetJS used to re-encode them on each save,
+    // doubling the theme every time until the file reached 42 MB.
+    const wb = XLSX.read(fromBase64(sheetsToBase64({})), { type: 'array', cellStyles: true })
+    const theme = (wb as unknown as { Themes: { raw: string } }).Themes.raw.replace('</a:minorFont>', '<a:font script="Jpan" typeface="游ゴシック"/></a:minorFont>')
+    fake.replaceContent(toBase64(XLSX.write(wb, { type: 'array', bookType: 'xlsx', themeXLSX: theme } as XLSX.WritingOptions)))
+    const sizes: number[] = []
+    for (let i = 0; i < 6; i++) {
+      await addExpense({ id: id(), amount: 10, category: 'Food', payment: 'Cash', item: `Chai ${i}` }, SEP30(9, i))
+      sizes.push(fromBase64(fake.state.file!.base64).byteLength)
+    }
+    expect(sizes[5]! - sizes[1]!).toBeLessThan(2000)
+  })
+
   it('stores the payment method in Details, with the UPI app only for UPI', async () => {
     await addExpense({ id: id(), amount: 120, category: 'Food', payment: 'UPI', upiApp: 'GPay', item: 'Chai' }, SEP30(9, 5))
     const s = await addExpense(
