@@ -684,14 +684,14 @@ test.describe('summary', () => {
     await openTab(page, 'Summary')
     const p = panel(page, 'summary')
 
-    await expect(p.getByText('Spent in October 2026')).toBeVisible()
+    await expect(p.getByText('Spent in Oct 2026')).toBeVisible()
     await expect(p.getByText('₹300', { exact: true }).first()).toBeVisible()
-    await expect(p.getByText('25% less than September')).toBeVisible()
+    await expect(p.getByText('25% less than Sep')).toBeVisible()
     await expect(p.getByText('Saved (not counted)')).toBeVisible()
     await expect(p.getByText(/^Nothing on Vehicle/)).toBeVisible()
 
     await p.getByRole('switch', { name: 'Include savings' }).click()
-    await expect(p.getByText('Spent and saved in October 2026')).toBeVisible()
+    await expect(p.getByText('Spent and saved in Oct 2026')).toBeVisible()
     await expect(p.getByText('₹1,300', { exact: true }).first()).toBeVisible()
 
     // Every chart value is readable without hovering.

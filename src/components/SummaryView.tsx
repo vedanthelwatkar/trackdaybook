@@ -32,7 +32,10 @@ function currentPeriod(kind: Period['kind'], now = new Date()): Period {
 const isAfterNow = (p: Period, now = new Date()) =>
   p.kind === 'year' ? p.year > now.getFullYear() : p.year * 12 + p.month > now.getFullYear() * 12 + now.getMonth()
 
-const shortPeriod = (p: Period) => (p.kind === 'month' ? periodLabel(p).split(' ')[0]! : periodLabel(p))
+/** "Sep" for a month, "2025" for a year: the comparison label. */
+const shortPeriod = (p: Period) => (p.kind === 'month' ? periodLabel(p).slice(0, 3) : periodLabel(p))
+/** "Oct 2026" / "2026": short enough that the hero card's label and switch share one line. */
+const cardPeriod = (p: Period) => (p.kind === 'month' ? `${periodLabel(p).slice(0, 3)} ${p.year}` : periodLabel(p))
 
 export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLost: () => void }) {
   const [period, setPeriod] = useState<Period>(() => currentPeriod('month'))
@@ -267,7 +270,7 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel }:
   return (
     <>
       <HeroCard
-        label={`${what} in ${periodLabel(period)}`}
+        label={`${what} in ${cardPeriod(period)}`}
         value={formatINR(s.total)}
         delta={<Delta now={s.total} before={s.previousTotal} label={prevLabel} />}
         action={<Switch label="Include savings" checked={withSavings} onChange={onToggleSavings} />}
@@ -379,7 +382,7 @@ function StudySummaryView({ s, period, prevLabel }: { s: StudySummary; period: P
   return (
     <>
       <HeroCard
-        label={`Studied in ${periodLabel(period)}`}
+        label={`Studied in ${cardPeriod(period)}`}
         value={formatDuration(s.minutes)}
         delta={<Delta now={s.minutes} before={s.previousMinutes} label={prevLabel} upIsGood />}
       />
