@@ -118,6 +118,29 @@ describe('the OneDrive file', () => {
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
   })
 
+  it('saves straight onto the copy already loaded, without asking for the version again', async () => {
+    await loadExpenses(SEP30())
+    fake.calls.length = 0
+    await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
+    expect(fake.calls).toEqual(['PUT content'])
+  })
+
+  it('stays fast when Excel declares a sheet far beyond its data', async () => {
+    const ws = XLSX.utils.aoa_to_sheet([EXPENSE_HEADERS, expRow(50, [{ id: 'old', item: 'Tea', amount: 50, category: 'Food', time: '08:00' }])])
+    // Excel can declare all 1,048,576 rows after whole-column formatting; 300k keeps the fixture quick to build.
+    ws['!ref'] = 'A1:K300000'
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, EXP)
+    fake.replaceContent(toBase64(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer))
+    const started = performance.now()
+    expect((await loadExpenses(SEP30())).todayTotal).toBe(50)
+    const s = await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
+    expect(s.todayTotal).toBe(55)
+    expect((await deleteExpense('old', SEP30())).todayTotal).toBe(5)
+    expect(performance.now() - started).toBeLessThan(1500) // several seconds per step when the range was walked
+    expect(sheets()[EXP]).toHaveLength(2)
+  }, 30_000)
+
   it('falls back to downloading through Graph when the download link is refused', async () => {
     setup({ [EXP]: [EXPENSE_HEADERS, expRow(50)] })
     fake.failNextDownload(400, 'invalidRequest')

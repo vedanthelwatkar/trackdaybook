@@ -3,7 +3,7 @@ import { isRecord, readJsonArray } from './cells'
 import { DETAILS_COL, loadExpenses, writeEntry, type Category, type ExpenseSnapshot, type PaymentMethod, type UpiApp } from './expenses'
 import { isGraphError } from './graphClient'
 import { findRow } from './sheets'
-import { serialized, transact } from './workbook'
+import { readBook, serialized, transact, type Book } from './workbook'
 
 /** A fixed amount that leaves your account every day on its own, e.g. a UPI autopay. */
 export interface Autopay {
@@ -39,39 +39,49 @@ const MAX_CATCH_UP_DAYS = 366
  * already has the autopay (by id) or a matching entry typed in by hand, or when its row
  * can't be read safely (invalid JSON, text in an amount cell).
  */
-export function applyAutopays(now = new Date()): Promise<number> {
+export async function applyAutopays(now = new Date()): Promise<number> {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const due = autopays.filter((a) => a.firstDay <= today)
-  if (due.length === 0) return Promise.resolve(0)
+  if (!autopays.some((a) => a.firstDay <= today)) return 0
+  // Almost every launch has nothing to add: check the shared read-only copy first, and only
+  // parse a copy to change (and upload) when an autopay is actually missing.
+  if (missingAutopays(await readBook(), today).length === 0) return 0
 
   return serialized(() =>
     transact((book) => {
       let added = 0
-      for (const a of due) {
-        const earliest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - MAX_CATCH_UP_DAYS)
-        const start = a.firstDay > earliest ? a.firstDay : earliest
-        for (let d = new Date(start.getFullYear(), start.getMonth(), start.getDate()); d <= today; d.setDate(d.getDate() + 1)) {
-          const day = dayKey(d)
-          const data = book.read(sheetName('Expenses', d))
-          const row = data ? findRow(data, (c) => normaliseDateCell(c) === day)?.row : undefined
-          const details = readJsonArray(row?.[DETAILS_COL])
-          if (!details.ok) continue
-          const id = autopayId(a, day)
-          const already = details.items.filter(isRecord).some((x) => x.id === id || matchesByHand(x, a))
-          if (already) continue
-          try {
-            const entry = { id, item: a.item, amount: a.amount, category: a.category, payment: a.payment, time: '00:00', auto: true }
-            writeEntry(book, new Date(d), a.upiApp ? { ...entry, upiApp: a.upiApp } : entry)
-            added++
-          } catch (e) {
-            if (!isGraphError(e, 'data')) throw e
-            console.warn(`[autopay] skipped ${a.key} on ${day}`, e) // unreadable row: never overwrite it
-          }
+      for (const { a, d, id } of missingAutopays(book, today)) {
+        try {
+          const entry = { id, item: a.item, amount: a.amount, category: a.category, payment: a.payment, time: '00:00', auto: true }
+          writeEntry(book, d, a.upiApp ? { ...entry, upiApp: a.upiApp } : entry)
+          added++
+        } catch (e) {
+          if (!isGraphError(e, 'data')) throw e
+          console.warn(`[autopay] skipped ${a.key} on ${dayKey(d)}`, e) // unreadable row: never overwrite it
         }
       }
       return { result: added, changed: added > 0 }
     }),
   )
+}
+
+/** Every (autopay, day) up to `today` that the workbook doesn't have yet. Reads only. */
+function missingAutopays(book: Book, today: Date): { a: Autopay; d: Date; id: string }[] {
+  const missing: { a: Autopay; d: Date; id: string }[] = []
+  const earliest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - MAX_CATCH_UP_DAYS)
+  for (const a of autopays.filter((x) => x.firstDay <= today)) {
+    const start = a.firstDay > earliest ? a.firstDay : earliest
+    for (let d = new Date(start.getFullYear(), start.getMonth(), start.getDate()); d <= today; d.setDate(d.getDate() + 1)) {
+      const day = dayKey(d)
+      const data = book.read(sheetName('Expenses', d))
+      const row = data ? findRow(data, (c) => normaliseDateCell(c) === day)?.row : undefined
+      const details = readJsonArray(row?.[DETAILS_COL])
+      if (!details.ok) continue
+      const id = autopayId(a, day)
+      if (details.items.filter(isRecord).some((x) => x.id === id || matchesByHand(x, a))) continue
+      missing.push({ a, d: new Date(d), id })
+    }
+  }
+  return missing
 }
 
 function matchesByHand(x: Record<string, unknown>, a: Autopay) {

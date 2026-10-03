@@ -7,6 +7,7 @@
  */
 import type { WorkBook, WorkSheet } from 'xlsx'
 import { currentVersion, downloadVersion, forgetFile, uploadIfUnchanged } from './driveFile'
+import { clearCachedFile, loadCachedFile, saveCachedFile } from './fileCache'
 import { GraphError, isGraphError } from './graphClient'
 import type { Row, RowPatch, SheetData } from './sheets'
 
@@ -24,12 +25,35 @@ export class Book {
     this.wb = wb
   }
 
+  /**
+   * The range that actually holds cells. Excel can declare a sheet's range all the way down to
+   * row 1,048,576 (e.g. after formatting whole columns); walking that would visit millions of
+   * empty cells and crash Safari on a phone, so the range is shrunk to the cells that exist.
+   */
+  private usedRange(ws: WorkSheet) {
+    if (!ws['!ref']) return null
+    const { utils } = this.X
+    const declared = utils.decode_range(ws['!ref'])
+    let maxR = -1
+    let maxC = -1
+    for (const key of Object.keys(ws)) {
+      if (key.startsWith('!')) continue
+      const { r, c } = utils.decode_cell(key)
+      if (r > maxR) maxR = r
+      if (c > maxC) maxC = c
+    }
+    if (maxR < declared.s.r) return null
+    declared.e.r = Math.min(declared.e.r, maxR)
+    declared.e.c = Math.min(declared.e.c, Math.max(maxC, declared.s.c))
+    return declared
+  }
+
   /** The sheet's used range as rows, or null if there's no such sheet. */
   read(name: string): SheetData | null {
     const ws = this.wb.Sheets[name]
     if (!ws) return null
-    if (!ws['!ref']) return { rows: [], startRow: 1 }
-    const range = this.X.utils.decode_range(ws['!ref'])
+    const range = this.usedRange(ws)
+    if (!range) return { rows: [], startRow: 1 }
     const rows: Row[] = []
     // Columns are read from A so row arrays line up with the fixed column layout.
     for (let r = range.s.r; r <= range.e.r; r++) {
@@ -63,7 +87,8 @@ export class Book {
       const addr = utils.encode_cell({ r: rowNumber - 1, c })
       ws[addr] = typeof v === 'number' ? { t: 'n', v } : typeof v === 'boolean' ? { t: 'b', v } : { t: 's', v }
     })
-    const range = ws['!ref'] ? utils.decode_range(ws['!ref']) : { s: { r: rowNumber - 1, c: 0 }, e: { r: rowNumber - 1, c: 0 } }
+    // Also shrinks an oversized declared range, so Excel and later reads see the real extent.
+    const range = this.usedRange(ws) ?? { s: { r: rowNumber - 1, c: 0 }, e: { r: rowNumber - 1, c: 0 } }
     range.s.r = Math.min(range.s.r, rowNumber - 1)
     range.e.r = Math.max(range.e.r, rowNumber - 1)
     range.s.c = Math.min(range.s.c, 0)
@@ -76,8 +101,8 @@ export class Book {
   deleteRow(name: string, rowNumber: number) {
     const ws = this.wb.Sheets[name] as WorkSheet
     const { utils } = this.X
-    if (!ws['!ref']) return
-    const range = utils.decode_range(ws['!ref'])
+    const range = this.usedRange(ws)
+    if (!range) return
     const target = rowNumber - 1
     if (target < range.s.r || target > range.e.r) return
     for (let r = target; r <= range.e.r; r++) {
@@ -94,6 +119,11 @@ export class Book {
   }
 
   toBytes(): ArrayBuffer {
+    // SheetJS also walks every sheet's declared range when saving; shrink them all first.
+    for (const ws of Object.values(this.wb.Sheets)) {
+      const used = this.usedRange(ws)
+      if (used) ws['!ref'] = this.X.utils.encode_range(used)
+    }
     return this.X.write(this.wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
   }
 }
@@ -120,23 +150,44 @@ async function parse(bytes: ArrayBuffer): Promise<Book> {
 }
 
 let cache: { eTag: string; bytes: ArrayBuffer } | null = null
+const setCache = (next: { eTag: string; bytes: ArrayBuffer }) => {
+  cache = next
+  void saveCachedFile(next) // for the next launch; never waited on
+}
 let inflight: Promise<{ eTag: string; bytes: ArrayBuffer }> | null = null
 
 /** The latest file bytes + eTag. One metadata call; the download is skipped when the eTag is unchanged. */
 function latest(): Promise<{ eTag: string; bytes: ArrayBuffer }> {
   inflight ??= (async () => {
-    const version = await currentVersion()
+    void loadXLSX() // fetch the spreadsheet library while the file downloads, not after
+    // On a fresh launch, the copy kept on the device is read while OneDrive is asked for the version.
+    const [version, kept] = await Promise.all([currentVersion(), cache ? null : loadCachedFile()])
+    if (!cache && kept) cache = kept
     if (cache?.eTag === version.eTag) return cache
     const bytes = await downloadVersion(version)
-    cache = { eTag: version.eTag, bytes }
-    return cache
+    setCache({ eTag: version.eTag, bytes })
+    return cache!
   })().finally(() => (inflight = null))
   return inflight
 }
 
-/** Read-only view of the latest workbook (both tabs loading at once share one fetch). */
+let parsed: { eTag: string; book: Promise<Book> } | null = null
+
+/**
+ * Read-only view of the latest workbook. Both tabs loading at once share one fetch, and one
+ * parse per version: parsing is the slow part on a phone. Callers must not modify it
+ * (`transact` parses its own copy to change).
+ */
 export async function readBook(): Promise<Book> {
-  return parse((await latest()).bytes)
+  const { eTag, bytes } = await latest()
+  if (parsed?.eTag !== eTag) {
+    const book = parse(bytes)
+    parsed = { eTag, book }
+    book.catch(() => {
+      if (parsed?.book === book) parsed = null
+    })
+  }
+  return parsed.book
 }
 
 const MAX_ATTEMPTS = 3
@@ -148,7 +199,10 @@ const MAX_ATTEMPTS = 3
  */
 export async function transact<T>(change: (book: Book) => { result: T; changed: boolean }): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    const { eTag, bytes } = await latest()
+    // The first attempt builds on the copy already in hand, skipping a round trip to ask
+    // OneDrive for its version: the upload's If-Match still refuses it if the file changed,
+    // and then the newer version is fetched and the change re-applied.
+    const { eTag, bytes } = attempt === 1 && cache ? cache : await latest()
     const book = await parse(bytes)
     const { result, changed } = change(book)
     if (!changed) return result
@@ -156,7 +210,7 @@ export async function transact<T>(change: (book: Book) => { result: T; changed: 
     const next = book.toBytes()
     try {
       const newETag = await uploadIfUnchanged(next, eTag)
-      cache = { eTag: newETag, bytes: next }
+      setCache({ eTag: newETag, bytes: next })
       return result
     } catch (e) {
       if (!isGraphError(e, 'conflict')) throw e
@@ -179,6 +233,8 @@ export function serialized<T>(task: () => Promise<T>): Promise<T> {
 /** Forget cached file state (sign-out, or tests simulating a fresh page load). */
 export function forgetWorkbook() {
   cache = null
+  parsed = null
+  void clearCachedFile()
   forgetFile()
 }
 
