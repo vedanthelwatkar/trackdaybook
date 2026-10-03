@@ -273,7 +273,7 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel }:
         label={`${what} in ${cardPeriod(period)}`}
         value={formatINR(s.total)}
         delta={<Delta now={s.total} before={s.previousTotal} label={prevLabel} />}
-        action={<Switch label="Include savings" checked={withSavings} onChange={onToggleSavings} />}
+        action={<Switch label="Savings" checked={withSavings} onChange={onToggleSavings} />}
       >
         <SplitBar spent={s.spent} saved={s.saved} />
       </HeroCard>

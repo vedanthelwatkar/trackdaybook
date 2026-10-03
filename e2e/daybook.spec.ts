@@ -690,7 +690,7 @@ test.describe('summary', () => {
     await expect(p.getByText('Saved (not counted)')).toBeVisible()
     await expect(p.getByText(/^Nothing on Vehicle/)).toBeVisible()
 
-    await p.getByRole('switch', { name: 'Include savings' }).click()
+    await p.getByRole('switch', { name: 'Savings' }).click()
     await expect(p.getByText('Spent and saved in Oct 2026')).toBeVisible()
     await expect(p.getByText('₹1,300', { exact: true }).first()).toBeVisible()
 
