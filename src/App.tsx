@@ -28,7 +28,9 @@ export default function App({ auth, configError }: { auth: Auth; configError: st
     })
   }, [auth])
 
-  const onAuthLost = useCallback(() => setSessionExpired(true), [])
+  const onAuthLost = useCallback(() => {
+    if (!auth.reconnectAutomatically()) setSessionExpired(true)
+  }, [auth])
 
   if (account === undefined) {
     return (

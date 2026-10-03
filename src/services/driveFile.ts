@@ -28,14 +28,14 @@ const mePath = (id: string) => `/me/drive/items/${encodeURIComponent(id)}`
 
 // Ways to address the workbook, tried in order until one works; the winner is remembered.
 // Personal OneDrive item IDs are usually "<driveId>!<suffix>", so a bare suffix is also tried in
-// the full form. OneDrive sometimes rejects the /drives/{driveId} address outright (400
+// the full form (first). OneDrive sometimes rejects the /drives/{driveId} address outright (400
 // invalidRequest) while the same item is fine through /me/drive, so that's tried as well.
 let resolvedPath: string | null = null
 const candidatePaths = () => {
   if (resolvedPath) return [resolvedPath]
   const { driveId, itemId } = fileTarget()
-  const ids = [itemId]
-  if (driveId && !itemId.includes('!')) ids.push(`${driveId}!${itemId}`)
+  // The full form goes first: personal OneDrive 404s the bare suffix, which only adds a request.
+  const ids = driveId && !itemId.includes('!') ? [`${driveId}!${itemId}`, itemId] : [itemId]
   return [...(driveId ? ids.map(drivePath) : []), ...ids.map(mePath)]
 }
 

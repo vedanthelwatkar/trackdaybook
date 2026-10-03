@@ -54,7 +54,7 @@ GET https://graph.microsoft.com/v1.0/me/drive/root:/MyTracker.xlsx
 
 No client secret is created or needed. The app is a public client that uses the authorization-code flow with PKCE.
 
-**Staying signed in.** Microsoft caps a single-page app's refresh token at 24 hours, and apps can't raise it. So when you open Daybook after that, it quietly bounces through Microsoft (`prompt=none`) and comes back with fresh tokens, with no screen to tap through, as long as Microsoft still remembers you. Tick **Stay signed in** when you first sign in. You only see the “sign in again” banner once Microsoft itself has signed you out.
+**Staying signed in.** Microsoft caps a single-page app's refresh token at 24 hours, and apps can't raise it. So when you open Daybook after that, it quietly bounces through Microsoft (`prompt=none`) and comes back with fresh tokens, with no screen to tap through, as long as Microsoft still remembers you. Tick **Stay signed in** when you first sign in. If a request fails mid-session because the sign-in ran out, Daybook redirects to Microsoft by itself. You only see the “sign in again” banner once Microsoft itself has signed you out, or when an automatic reconnect was already tried in the last 10 minutes, so it can't loop.
 
 ---
 

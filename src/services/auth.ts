@@ -54,7 +54,27 @@ export interface Auth {
   signOut(): Promise<void>
   /** Starts an interactive redirect to renew consent/session. */
   reconnect(): Promise<void>
+  /**
+   * Starts the reconnect redirect without asking, unless one was tried in the last few minutes
+   * (so a failing sign-in can't loop). Returns false when the caller should show the banner instead.
+   */
+  reconnectAutomatically(): boolean
   getToken(): Promise<string>
+}
+
+/** When the last automatic reconnect started; guards against redirect loops. */
+const AUTO_RECONNECT_KEY = 'daybook:auto-reconnect-at'
+const AUTO_RECONNECT_GAP_MS = 10 * 60_000
+
+function mayAutoReconnect(now = Date.now()): boolean {
+  try {
+    const last = Number(localStorage.getItem(AUTO_RECONNECT_KEY))
+    if (last && now - last < AUTO_RECONNECT_GAP_MS) return false
+    localStorage.setItem(AUTO_RECONNECT_KEY, String(now))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function createMsalAuth(): Auth {
@@ -69,6 +89,7 @@ export function createMsalAuth(): Auth {
     cache: { cacheLocation: 'localStorage' },
   })
   let initPromise: Promise<AccountInfo | null> | null = null
+  let redirecting = false
 
   const account = () => msal.getActiveAccount() ?? msal.getAllAccounts()[0] ?? null
 
@@ -124,6 +145,13 @@ export function createMsalAuth(): Auth {
       })()),
     signIn: () => msal.loginRedirect({ scopes: SCOPES, prompt: 'select_account' }),
     reconnect: () => msal.acquireTokenRedirect({ scopes: SCOPES, account: account() ?? undefined }),
+    reconnectAutomatically() {
+      if (redirecting) return true
+      if (!mayAutoReconnect()) return false
+      redirecting = true
+      void msal.acquireTokenRedirect({ scopes: SCOPES, account: account() ?? undefined }).catch(() => {})
+      return true
+    },
     async signOut() {
       // Forget the session locally without navigating away to Microsoft's logout page.
       await msal.clearCache()

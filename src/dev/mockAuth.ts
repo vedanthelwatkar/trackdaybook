@@ -59,6 +59,7 @@ export function createMockAuth(): Auth {
       location.reload()
     },
     reconnect: async () => location.reload(),
+    reconnectAutomatically: () => false, // keeps the expiry banner testable
     signOut: async () => localStorage.removeItem(SIGNED_IN_KEY),
     getToken: async () => 'mock-token',
   }
