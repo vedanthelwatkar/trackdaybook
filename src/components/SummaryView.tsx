@@ -18,10 +18,13 @@ import { compactINR, compactMinutes } from '../lib/chartFormat'
 import { BarList, ChartCard, ColumnChart, Delta, Donut, StatTile, type Segment } from './charts'
 import { LoadError, Skeleton } from './ui'
 
-/** Each category keeps one chart color everywhere (its slot in the fixed, validated order). */
+/**
+ * Each category keeps one chart color everywhere (its slot in the fixed, validated order of eight).
+ * Other, the catch-all, takes the neutral "rest" color, which keeps nine categories within eight hues.
+ */
 const categoryColor = (category: string) => {
   const i = (CATEGORIES as readonly string[]).indexOf(category)
-  return i === -1 ? 'var(--series-rest)' : `var(--series-${i + 1})`
+  return i === -1 || category === 'Other' ? 'var(--series-rest)' : `var(--series-${i + 1})`
 }
 /** A donut reads well up to six slices; the smallest of the rest fold into one. */
 const MAX_SLICES = 6

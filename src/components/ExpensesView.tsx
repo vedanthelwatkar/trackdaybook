@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, type FormEvent } from 'react'
-import { CaretDown, Receipt } from '@phosphor-icons/react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { CaretDown, PencilSimple, Receipt, X } from '@phosphor-icons/react'
 import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { SubscriptionsSection } from './SubscriptionsSection'
 import { useNow } from '../hooks/useNow'
 import { useViewedDay } from '../hooks/useViewedDay'
 import { useSubmit } from '../hooks/useSubmit'
-import { newestFirst, resolveWhen } from '../lib/dates'
+import { fromDayKey, fromLocalInput, newestFirst, resolveWhen, toLocalInput } from '../lib/dates'
 import { formatAmountInput, formatINR, parseAmount } from '../lib/money'
 import { loadExpensesWithAutopay } from '../services/autopay'
 import { describeError } from '../services/graphClient'
@@ -15,6 +16,8 @@ import {
   addExpense,
   CATEGORIES,
   deleteExpense,
+  updateExpense,
+  type ExpenseEntry,
   PAYMENT_METHODS,
   paymentLabel,
   UPI_APPS,
@@ -59,8 +62,18 @@ interface Draft {
   /** Idempotency id of the entry being saved. Kept with the draft (sessionStorage) so a retry,
    * even after a sign-in redirect, can never record the same expense twice. */
   id?: string
+  /** Set while an existing entry is being edited: which one, and the date pill to go back to. */
+  editing?: { id: string; day: string; auto: boolean; item: string; previousWhen: string }
 }
 const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '' }
+
+/** An entry's payment as one of today's options (older entries used the full card names). */
+function paymentOption(payment: string | undefined, fallback: PaymentMethod): PaymentMethod {
+  if (payment && (PAYMENT_METHODS as readonly string[]).includes(payment)) return payment as PaymentMethod
+  if (payment && /credit/i.test(payment)) return 'Credit Card'
+  if (payment && /debit/i.test(payment)) return 'Debit Card'
+  return fallback
+}
 
 export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
   const [draft, setDraft] = useDraft<Draft>('expense', EMPTY)
@@ -75,6 +88,10 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
   const remove = useDelete('expense', (id: string) => deleteExpense(id, view.date), setData, onAuthLost)
   const amountRef = useRef<HTMLInputElement>(null)
   const itemRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const editing = draft.editing
+  // What the last save was, for its confirmation: the form is back in "add" mode by the time it shows.
+  const [lastSave, setLastSave] = useState<'add' | 'update'>('add')
 
   const amount = parseAmount(draft.amount)
   const amountInvalid = draft.amount !== '' && amount === null
@@ -89,6 +106,31 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
     submit.clearError()
   }
 
+  /** Fills the form with an entry from the list; the button then updates it instead of adding. */
+  function startEdit(e: ExpenseEntry) {
+    if (!e.id) return
+    const time = /^\d{2}:\d{2}$/.test(e.time) ? e.time : '00:00'
+    const at = fromLocalInput(`${toLocalInput(view.date).slice(0, 10)}T${time}`) ?? view.date
+    setDraft({
+      amount: formatAmountInput(String(e.amount)),
+      category: (CATEGORIES as readonly string[]).includes(e.category) ? (e.category as Category) : 'Other',
+      item: e.item,
+      payment: paymentOption(e.payment, draft.payment),
+      upiApp: e.upiApp && (UPI_APPS as readonly string[]).includes(e.upiApp) ? (e.upiApp as UpiApp) : draft.upiApp,
+      when: toLocalInput(at),
+      editing: { id: e.id, day: view.day, auto: e.auto === true, item: e.item || e.category, previousWhen: draft.editing?.previousWhen ?? draft.when },
+    })
+    submit.clearError()
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (hasFinePointer()) amountRef.current?.focus({ preventScroll: true })
+  }
+
+  /** Back to adding, with the date pill as it was before editing started. */
+  function stopEditing(d: Draft) {
+    setDraft({ ...EMPTY, payment: d.payment, upiApp: d.upiApp, when: d.editing?.previousWhen ?? d.when })
+    submit.clearError()
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (amount === null) {
@@ -96,8 +138,32 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
       return
     }
     if (when.future) return
+    if (editing) {
+      // An autopay/subscription entry needs a new id (its own stays behind as the "removed" marker).
+      const id = editing.auto ? (draft.id ?? crypto.randomUUID()) : editing.id
+      setDraft((d) => ({ ...d, id }))
+      setLastSave('update')
+      const saved = await submit.run(async () => {
+        setData(
+          await updateExpense({
+            id,
+            originalId: editing.id,
+            originalDay: fromDayKey(editing.day),
+            amount,
+            category: draft.category,
+            item: draft.item,
+            payment: draft.payment,
+            upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
+            at: when.picked ?? undefined,
+          }),
+        )
+      })
+      if (saved) stopEditing(draft)
+      return
+    }
     const id = draft.id ?? crypto.randomUUID()
     setDraft((d) => ({ ...d, id }))
+    setLastSave('add')
     const saved = await submit.run(async () => {
       setData(
         await addExpense({
@@ -134,7 +200,23 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
       </TodayHeading>
 
       <Card className="animate-rise [animation-delay:60ms]">
-        <form onSubmit={onSubmit} noValidate aria-label="Add expense" className="space-y-4">
+        <form ref={formRef} onSubmit={onSubmit} noValidate aria-label={editing ? 'Edit expense' : 'Add expense'} className="scroll-mt-4 space-y-4">
+          {editing && (
+            <div className="animate-rise -mx-1 -mt-1 flex items-center justify-between gap-3 rounded-xl bg-accent-soft px-3 py-2">
+              <p className="min-w-0 truncate text-sm text-ink">
+                <PencilSimple size={14} weight="bold" className="mr-1.5 inline -translate-y-px text-accent" aria-hidden />
+                Editing “{editing.item}”
+              </p>
+              <button
+                type="button"
+                onClick={() => stopEditing(draft)}
+                className="flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-sm text-ink-soft transition-colors hover:text-ink"
+              >
+                <X size={14} weight="bold" aria-hidden />
+                Cancel
+              </button>
+            </div>
+          )}
           <div>
             <FieldLabel
               htmlFor="amount"
@@ -264,7 +346,12 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
           </div>
 
           <div>
-            <SubmitButton state={submit.state} label="Add expense" disabled={amount === null || when.future} />
+            <SubmitButton
+              state={submit.state}
+              label={editing ? 'Update expense' : 'Add expense'}
+              savedLabel={lastSave === 'update' ? 'Updated in Excel' : 'Added to Excel'}
+              disabled={amount === null || when.future}
+            />
             {submit.error && <ErrorNote message={submit.error} />}
           </div>
         </form>
@@ -296,7 +383,9 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
             {entries.map((e, i) => (
               <li
                 key={e.id ?? `${e.time}-${i}`}
-                className="animate-rise flex items-center justify-between gap-4 border-b border-line py-3.5 last:border-b-0"
+                className={`animate-rise flex items-center justify-between gap-3 border-b border-line py-3.5 transition-colors last:border-b-0 ${
+                  editing?.id === e.id ? '-mx-2 rounded-xl bg-accent-soft px-2' : ''
+                }`}
               >
                 <div className="min-w-0">
                   <p className="truncate text-[15px] text-ink">{e.item || e.category}</p>
@@ -309,18 +398,40 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
                         <span className="size-0.5 shrink-0 rounded-full bg-faint" aria-hidden />
                       </>
                     )}
-                    <span className="shrink-0 font-mono text-xs tabular">{e.auto ? 'Autopay' : e.time}</span>
+                    <span className="shrink-0 font-mono text-xs tabular">{e.auto ? 'Auto' : e.time}</span>
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <p className="font-serif text-[22px] tracking-[-0.01em] tabular">{formatINR(Number(e.amount) || 0)}</p>
-                  {e.id && <DeleteButton label={`${e.item || e.category} ${formatINR(Number(e.amount) || 0)}`} onDelete={() => remove.run(e.id!)} />}
+                  {e.id && (
+                    <button
+                      type="button"
+                      aria-label={`Edit ${e.item || e.category} ${formatINR(Number(e.amount) || 0)}`}
+                      aria-pressed={editing?.id === e.id}
+                      onClick={() => startEdit(e)}
+                      className="grid size-9 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-line/60 hover:text-ink active:scale-95 aria-pressed:text-accent"
+                    >
+                      <PencilSimple size={17} aria-hidden />
+                    </button>
+                  )}
+                  {e.id && (
+                    <DeleteButton
+                      label={`${e.item || e.category} ${formatINR(Number(e.amount) || 0)}`}
+                      onDelete={async () => {
+                        const ok = await remove.run(e.id!)
+                        if (ok && editing?.id === e.id) stopEditing(draft) // it's gone: nothing left to edit
+                        return ok
+                      }}
+                    />
+                  )}
                 </div>
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      <SubscriptionsSection onChanged={retry} onAuthLost={onAuthLost} />
     </div>
   )
 }

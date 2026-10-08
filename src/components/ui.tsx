@@ -201,7 +201,12 @@ export function WhenPill({ value, at, now, future, onChange }: {
 export const textInputClass =
   'w-full rounded-[10px] border border-line bg-paper/60 px-3.5 py-3 text-base text-ink transition-colors duration-200 hover:border-line-strong focus:border-ink focus:bg-card focus:outline-none'
 
-export function SubmitButton({ state, label, disabled }: { state: SubmitState; label: string; disabled?: boolean }) {
+export function SubmitButton({ state, label, disabled, savedLabel = 'Added to Excel' }: {
+  state: SubmitState
+  label: string
+  disabled?: boolean
+  savedLabel?: string
+}) {
   // While saving, and during the brief "Added" confirmation, the button is inert but fully opaque.
   const inert = state !== 'idle'
   return (
@@ -228,14 +233,14 @@ export function SubmitButton({ state, label, disabled }: { state: SubmitState; l
           <span className="animate-pop grid size-5 place-items-center rounded-full bg-accent text-paper">
             <Check size={12} weight="bold" aria-hidden />
           </span>
-          Added to Excel
+          {savedLabel}
         </>
       )}
       {state === 'idle' && label}
     </button>
     {/* Announces progress without relying on the button's changing label. */}
     <span className="sr-only" role="status">
-      {state === 'saving' ? 'Saving to Excel' : state === 'saved' ? 'Added to Excel' : ''}
+      {state === 'saving' ? 'Saving to Excel' : state === 'saved' ? savedLabel : ''}
     </span>
     </>
   )

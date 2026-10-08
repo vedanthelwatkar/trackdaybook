@@ -80,11 +80,11 @@ tap "Add expense"
 
 One sheet pair per month, created automatically the first time you save in that month: `Sep 2026 - Expenses`, `Sep 2026 - Study`, then `Oct 2026 - …`, and so on. The month comes from the device's local date, so months and years roll over on their own (Dec 31 → Jan 1 goes to `Jan 2027 - …`). Month sheets are kept newest first (`Oct 2026 - Expenses`, `Oct 2026 - Study`, `Sep 2026 - …`), so the current month is the first tab; other sheets, including ones Daybook didn't create, follow in their own order and their contents are left alone.
 
-**Expenses:** one row per day.
+**Expenses:** one row per day. Columns are found by their header, so a sheet from before a category existed still reads correctly; the first time Daybook writes to it, the missing column is inserted where it belongs (moving the cells to its right along, column widths included), or added after the last column if the sheet has formulas or merged cells.
 
-| Date       | Food | Vehicle | Savings | Quick Commerce | Shopping | Travelling | Utilities | Other | Total | Details |
-| ---------- | ---- | ------- | ------- | -------------- | -------- | ---------- | --------- | ----- | ----- | ------- |
-| 30/09/2026 | 550  | 500     | 0       | 420            | 1200     | 0          | 0         | 100   | 2770  | `[…]`   |
+| Date       | Food | Vehicle | Savings | Quick Commerce | Shopping | Travelling | Utilities | Subscriptions | Other | Total | Details |
+| ---------- | ---- | ------- | ------- | -------------- | -------- | ---------- | --------- | ------------- | ----- | ----- | ------- |
+| 30/09/2026 | 550  | 500     | 0       | 420            | 1200     | 0          | 0         | 0             | 100   | 2770  | `[…]`   |
 
 `Details` is a JSON array: `[{ "id": "…", "item": "McDonald's", "amount": 200, "category": "Food", "payment": "UPI", "upiApp": "GPay", "time": "14:20" }, …]`
 
@@ -93,6 +93,10 @@ One sheet pair per month, created automatically the first time you save in that 
 **Daily autopay.** `src/services/autopay.ts` lists fixed daily payments (currently Jar: ₹70 a day to Savings via UPI · GPay, from 01/10/2026). Whenever the Expenses tab loads, any day since `firstDay` that doesn't have the entry yet gets it, including days the app wasn't opened, in one upload. Each has the id `autopay:<key>:<dd/mm/yyyy>` and `"auto": true`, so it's never added twice (even from two devices), and a day that already has a matching entry typed by hand is skipped. Edit that list to change the amount or stop it.
 
 **Deleting.** Each of today's entries has a bin button (tap it, then tap **Delete** to confirm). Deleting takes the amount off its category and `Total` (or the minutes off `Total Duration`) and removes the entry from the JSON, using the same If-Match protection as saving. A deleted autopay leaves `{ "id": "autopay:…", "removed": true }` in `Details` so it isn't added back.
+
+**Subscriptions:** a sheet listing monthly subscriptions (managed from the Expenses tab, editable in Excel): `ID`, `Name`, `Amount`, `Day` (1–31; past the end of a short month means its last day), `Payment`, `UPI app`, `Starts`. Each is added to that day's Expenses row as a `Subscriptions` entry (`"auto": true`, id `autopay:sub-<ID>:<date>`), catching up on days the app wasn't opened, unless the same name and amount was already entered by hand that day. Deleting a charge leaves a `{ "id", "removed": true }` marker so it isn't added back; removing a subscription stops future charges and keeps past ones.
+
+Editing an entry replaces it in one upload: it comes out of its day (amounts and Details) and the new version goes to the day it now belongs to.
 
 **Study:** one row per day.
 

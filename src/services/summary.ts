@@ -5,10 +5,19 @@
 import { monthLabel, normaliseDateCell, sheetName } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { isRecord, readJsonArray, readNumber } from './cells'
-import { CATEGORIES, DETAILS_COL, PAYMENT_METHODS, type Category, type PaymentMethod } from './expenses'
+import {
+  CATEGORIES,
+  expenseLayout,
+  PAYMENT_METHODS,
+  rowCategory,
+  rowDetails,
+  rowTotal as sheetRowTotal,
+  type Category,
+  type ExpenseLayout,
+  type PaymentMethod,
+} from './expenses'
 import { readBook, type Book } from './workbook'
 
-const TOTAL_COL = CATEGORIES.length + 1
 
 export type Period = { kind: 'month'; year: number; month: number } | { kind: 'year'; year: number }
 
@@ -125,13 +134,15 @@ const entryAmount = (x: Record<string, unknown>) =>
 
 /** Rows of the period's sheets of one kind, with their parsed day. */
 function dayRows(book: Book, p: Period, kind: 'Expenses' | 'Study') {
-  const rows: { date: Date; row: (string | number | boolean)[] }[] = []
+  // Each row carries its sheet's column layout: sheets from before a category existed lack its column.
+  const rows: { date: Date; row: (string | number | boolean)[]; layout: ExpenseLayout }[] = []
   for (const month of monthsOf(p)) {
     const data = book.read(sheetName(kind, month))
+    const layout = expenseLayout(data)
     for (const row of data?.rows ?? []) {
       const date = parseDay(row[0])
       // Only rows that belong to this month: a stray row typed elsewhere never double-counts.
-      if (date && date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth()) rows.push({ date, row })
+      if (date && date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth()) rows.push({ date, row, layout })
     }
   }
   return rows
@@ -155,14 +166,13 @@ function emptyBuckets(p: Period, today: Date): Bucket[] {
 
 const bucketIndex = (p: Period, d: Date) => (p.kind === 'year' ? d.getMonth() : d.getDate() - 1)
 
-const SAVINGS_COL = 1 + CATEGORIES.indexOf('Savings')
 
 /** A day row's total, without the Savings column when savings are left out. */
-const rowTotal = (row: (string | number | boolean)[], includeSavings: boolean) =>
-  (readNumber(row[TOTAL_COL]) ?? 0) - (includeSavings ? 0 : (readNumber(row[SAVINGS_COL]) ?? 0))
+const rowTotal = (row: (string | number | boolean)[], layout: ExpenseLayout, includeSavings: boolean) =>
+  sheetRowTotal(row, layout) - (includeSavings ? 0 : rowCategory(row, layout, 'Savings'))
 
 function expenseTotal(book: Book, p: Period, includeSavings: boolean): number {
-  return roundMoney(dayRows(book, p, 'Expenses').reduce((sum, { row }) => sum + rowTotal(row, includeSavings), 0))
+  return roundMoney(dayRows(book, p, 'Expenses').reduce((sum, { row, layout }) => sum + rowTotal(row, layout, includeSavings), 0))
 }
 
 function summarizeExpenses(book: Book, p: Period, today: Date, includeSavings: boolean): ExpenseSummary {
@@ -177,16 +187,16 @@ function summarizeExpenses(book: Book, p: Period, today: Date, includeSavings: b
   let entries = 0
   let unreadableDays = 0
 
-  for (const { date, row } of rows) {
-    const dayTotal = rowTotal(row, includeSavings)
+  for (const { date, row, layout } of rows) {
+    const dayTotal = rowTotal(row, layout, includeSavings)
     total += dayTotal
-    CATEGORIES.forEach((c, i) => byCategory.set(c, byCategory.get(c)! + (readNumber(row[1 + i]) ?? 0)))
+    CATEGORIES.forEach((c) => byCategory.set(c, byCategory.get(c)! + rowCategory(row, layout, c)))
     weekdayTotals[(date.getDay() + 6) % 7]! += dayTotal
     overTime[bucketIndex(p, date)]!.value += dayTotal
     const key = date.toDateString()
     dayTotals.set(key, { date, value: (dayTotals.get(key)?.value ?? 0) + dayTotal })
 
-    const details = readJsonArray(row[DETAILS_COL])
+    const details = rowDetails(row, layout)
     if (!details.ok) {
       unreadableDays++
       continue

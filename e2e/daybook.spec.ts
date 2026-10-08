@@ -56,7 +56,7 @@ test.describe('expenses', () => {
     await expect(todayTotal(page, 'expenses')).toHaveText('₹1,350')
     const row = (await readSheets(page))[EXP(new Date())]!
     expect(row).toHaveLength(2)
-    const details = JSON.parse(row[1]![10] as string) as { id: string; item: string; amount: number; category: string }[]
+    const details = JSON.parse(row[1]![11] as string) as { id: string; item: string; amount: number; category: string }[]
     expect(details.map((d) => [d.item, d.amount, d.category])).toEqual([
       ["McDonald's", 200, 'Food'],
       ['Dinner', 350, 'Food'],
@@ -88,7 +88,7 @@ test.describe('expenses', () => {
     await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
     await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
     await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('')
-    expect(JSON.parse((await readSheets(page))[EXP(new Date())]![1]![10] as string)).toHaveLength(1)
+    expect(JSON.parse((await readSheets(page))[EXP(new Date())]![1]![11] as string)).toHaveLength(1)
   })
 
   test('amount validation', async ({ page }) => {
@@ -135,7 +135,7 @@ test.describe('expenses', () => {
     await expect(p.getByRole('listitem').nth(1)).toContainText('Debit Card')
 
     const now = new Date()
-    const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![10]))
+    const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![11]))
     expect(details[0]).toMatchObject({ item: 'Shoes', payment: 'Debit Card' })
     expect(details[0]).not.toHaveProperty('upiApp')
     expect(details[1]).toMatchObject({ item: 'Chai', payment: 'UPI', upiApp: 'Paytm' })
@@ -423,7 +423,7 @@ test.describe('workbook data safety', () => {
     await expect(todayTotal(page, 'expenses')).toHaveText('₹450')
     const after = (await readSheets(page))[name]!
     expect(after[1]![1]).toBe(450)
-    expect((JSON.parse(after[1]![10] as string) as { item: string }[]).map((e) => e.item)).toEqual(['Lunch', 'Chai', 'Snacks'])
+    expect((JSON.parse(after[1]![11] as string) as { item: string }[]).map((e) => e.item)).toEqual(['Lunch', 'Chai', 'Snacks'])
     await expect(panel(page, 'expenses').getByRole('listitem')).toHaveCount(3)
   })
 
@@ -479,7 +479,7 @@ test.describe('date and time', () => {
     await expect(p.getByText('Yesterday · 21:30')).toBeVisible() // stays picked for the next entry
     const wb = await readSheets(page)
     expect(wb['Sep 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['30/09/2026', 570])
-    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![10] as string)).toMatchObject([{ item: 'Lunch' }, { item: 'Dinner', time: '21:30' }])
+    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![11] as string)).toMatchObject([{ item: 'Lunch' }, { item: 'Dinner', time: '21:30' }])
     expect(wb['Oct 2026 - Expenses']).toBeUndefined()
 
     // ↺ goes back to now, and to today's figures.
@@ -518,7 +518,7 @@ test.describe('month rollover', () => {
     await addExpense(page, '40', 'Food', 'Midnight snack')
     const wb = await readSheets(page)
     expect(Object.keys(wb).sort()).toEqual(['Oct 2026 - Expenses', 'Sep 2026 - Expenses', 'Sep 2026 - Study', 'Sheet1'])
-    expect(wb['Sep 2026 - Expenses']!.map((r) => r[9])).toEqual(['Total', 300])
+    expect(wb['Sep 2026 - Expenses']!.map((r) => r[10])).toEqual(['Total', 300])
     expect(wb['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 40])
     expect(wb['Sep 2026 - Study']![1]![1]).toBe(30)
   })
@@ -669,6 +669,62 @@ test.describe('keyboard and accessibility', () => {
       expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
     })
   }
+})
+
+test.describe('edit and subscriptions', () => {
+  test('edit fills the form, Update replaces the entry, Cancel goes back to adding', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 8, 18, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    await addExpense(page, '300', 'Food', 'Lunch')
+    await addExpense(page, '50', 'Food', 'Tea')
+
+    await p.getByRole('button', { name: 'Edit Lunch ₹300' }).click()
+    await expect(p.getByText('Editing “Lunch”')).toBeVisible()
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('300')
+    await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('Lunch')
+    await expect(p.getByRole('button', { name: 'Update expense' })).toBeVisible()
+    await screenshot(page, info.project.name, 'editing')
+
+    await p.getByRole('textbox', { name: 'Amount' }).fill('450')
+    await p.locator('label').filter({ hasText: /^Shopping$/ }).click()
+    await p.getByRole('textbox', { name: 'Where / What' }).fill('Shirt')
+    await p.getByRole('button', { name: 'Update expense' }).click()
+    await expect(p.getByRole('button', { name: /Updated in Excel/ })).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹500')
+    await expect(p.getByRole('listitem')).toHaveCount(2)
+    await expect(p.getByText('Shirt')).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Add expense' })).toBeVisible()
+    const row = (await readSheets(page))['Oct 2026 - Expenses']![1]!
+    expect([row[1], row[5], row[11 - 1]]).toEqual([50, 450, 500]) // Food, Shopping, Total
+
+    await p.getByRole('button', { name: 'Edit Tea ₹50' }).click()
+    await p.getByRole('button', { name: 'Cancel' }).click()
+    await expect(p.getByText('Editing “Tea”')).toHaveCount(0)
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
+  })
+
+  test('a subscription due today is added at once and listed with its next charge', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 8, 18, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹0')
+    await p.getByRole('button', { name: 'Add subscription' }).click()
+    const f = p.getByRole('form', { name: 'Add subscription' })
+    await f.getByPlaceholder('Netflix').fill('Netflix')
+    await f.getByPlaceholder('₹199').fill('199')
+    await expect(f.getByText('First charge 8 Oct')).toBeVisible() // today is the 8th: charged today
+    await screenshot(page, info.project.name, 'subscription-form')
+    await f.getByRole('button', { name: 'Add subscription' }).click()
+    await expect(p.getByText('8th of each month · UPI · GPay')).toBeVisible()
+    await expect(p.getByText('Next on 8 Nov')).toBeVisible()
+    await expect(p.getByText('₹199 a month')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹199')
+    await expect(p.getByText('Auto', { exact: true })).toBeVisible()
+    const wb = await readSheets(page)
+    expect(wb.Subscriptions![1]).toEqual([expect.any(String), 'Netflix', 199, 8, 'UPI', 'GPay', '08/10/2026'])
+    await screenshot(page, info.project.name, 'subscriptions')
+  })
 })
 
 test.describe('summary', () => {

@@ -99,6 +99,36 @@ export class Book {
     return patch.map((v, i) => (v === null ? (existing[i] ?? '') : v))
   }
 
+  /**
+   * Inserts an empty column at `col` (0-based), moving every cell from there one column right,
+   * column widths included. Returns false, changing nothing, on a sheet with formulas or merged
+   * cells: their references would point at the wrong cells afterwards.
+   */
+  insertColumn(name: string, col: number): boolean {
+    const ws = this.wb.Sheets[name]
+    if (!ws) return false
+    const { utils } = this.X
+    if ((ws['!merges'] ?? []).length > 0) return false
+    const cells = Object.keys(ws).filter((k) => !k.startsWith('!'))
+    if (cells.some((k) => (ws[k] as { f?: string }).f)) return false
+    const moving = cells
+      .map((k) => ({ k, ...utils.decode_cell(k) }))
+      .filter((x) => x.c >= col)
+      .sort((a, b) => b.c - a.c) // rightmost first, so nothing is overwritten
+    for (const x of moving) {
+      ws[utils.encode_cell({ r: x.r, c: x.c + 1 })] = ws[x.k]
+      delete ws[x.k]
+    }
+    const cols = ws['!cols']
+    if (cols && cols.length > col) cols.splice(col, 0, {})
+    if (ws['!ref']) {
+      const range = utils.decode_range(ws['!ref'])
+      if (range.e.c >= col) range.e.c += 1
+      ws['!ref'] = utils.encode_range(range)
+    }
+    return true
+  }
+
   /** Removes a whole row, moving the rows below it up by one (like Excel's Delete Row). */
   deleteRow(name: string, rowNumber: number) {
     const ws = this.wb.Sheets[name] as WorkSheet

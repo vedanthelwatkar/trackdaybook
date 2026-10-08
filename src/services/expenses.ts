@@ -1,6 +1,7 @@
 import { dayKey, normaliseDateCell, sheetName, timeOfDay } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { containsId, invalidJsonError, isRecord, notANumberError, readJsonArray, readNumber } from './cells'
+import { GraphError } from './graphClient'
 import { findRow, nextRowNumber, withRow, type Row, type RowPatch, type SheetData } from './sheets'
 import { readBook, serialized, transact, type Book } from './workbook'
 
@@ -12,6 +13,7 @@ export const CATEGORIES = [
   'Shopping',
   'Travelling',
   'Utilities',
+  'Subscriptions',
   'Other',
 ] as const
 export type Category = (typeof CATEGORIES)[number]
@@ -23,8 +25,97 @@ export const UPI_APPS = ['BHIM', 'GPay', 'MobiKwik', 'Amazon Pay', 'Navi', 'Payt
 export type UpiApp = (typeof UPI_APPS)[number]
 
 export const EXPENSE_HEADERS = ['Date', ...CATEGORIES, 'Total', 'Details']
-const TOTAL_COL = CATEGORIES.length + 1
-export const DETAILS_COL = CATEGORIES.length + 2
+
+/**
+ * Where each column of an Expenses sheet is, read from its header row by name. Sheets written
+ * before a category existed simply lack its column (read as 0), so old and new layouts both work.
+ */
+export interface ExpenseLayout {
+  /** Excel row number of the header row; null when the sheet has none (then the default layout applies). */
+  headerRow: number | null
+  /** Column index of each category, in CATEGORIES order; null when the sheet has no such column. */
+  cat: (number | null)[]
+  total: number
+  details: number
+  width: number
+}
+
+function layoutFromHeader(header: Row, headerRow: number | null): ExpenseLayout | null {
+  const find = (name: string) => {
+    const i = header.findIndex((c) => typeof c === 'string' && c.trim().toLowerCase() === name.toLowerCase())
+    return i === -1 ? null : i
+  }
+  const total = find('Total')
+  const details = find('Details')
+  if (total === null || details === null) return null
+  const cat = CATEGORIES.map(find)
+  const width = Math.max(total, details, ...cat.map((c) => c ?? 0)) + 1
+  return { headerRow, cat, total, details, width }
+}
+
+const DEFAULT_LAYOUT = layoutFromHeader(EXPENSE_HEADERS, null)!
+
+export function expenseLayout(data: SheetData | null): ExpenseLayout {
+  for (let i = 0; i < (data?.rows.length ?? 0); i++) {
+    const row = data!.rows[i]!
+    if (typeof row[0] === 'string' && row[0].trim().toLowerCase() === 'date') {
+      const layout = layoutFromHeader(row, data!.startRow + i)
+      if (layout) return layout
+    }
+  }
+  return DEFAULT_LAYOUT
+}
+
+/** A day row's amount per category (CATEGORIES order); refuses text where a number belongs. */
+function categoryValues(row: Row | null | undefined, layout: ExpenseLayout): number[] {
+  return CATEGORIES.map((c, i) => {
+    const col = layout.cat[i]
+    if (col === null || col === undefined) return 0
+    const n = readNumber(row?.[col])
+    if (n === null) throw notANumberError(c)
+    return n
+  })
+}
+
+/** A day row's Total and Details cells, wherever its sheet keeps them. */
+export const rowTotal = (row: Row, layout: ExpenseLayout) => readNumber(row[layout.total]) ?? 0
+export const rowDetails = (row: Row | null | undefined, layout: ExpenseLayout) => readJsonArray(row?.[layout.details])
+/** A category's amount in a day row (0 when the sheet has no column for it). */
+export function rowCategory(row: Row, layout: ExpenseLayout, category: Category): number {
+  const col = layout.cat[CATEGORIES.indexOf(category)]
+  return col === null || col === undefined ? 0 : (readNumber(row[col]) ?? 0)
+}
+
+/**
+ * The month's Expenses sheet, created if needed, with a column for every category. A column a
+ * sheet is missing (one written before that category existed) is inserted where it belongs,
+ * before the next category or Total, moving the cells to its right along; on a sheet with
+ * formulas or merged cells, which that could break, it's added after the last column instead.
+ */
+export function ensureExpenseSheet(book: Book, name: string): { data: SheetData; layout: ExpenseLayout } {
+  let data = book.ensureSheet(name, EXPENSE_HEADERS)
+  let layout = expenseLayout(data)
+  const headerRow = layout.headerRow
+  if (headerRow === null) return { data, layout }
+  for (let i = 0; i < CATEGORIES.length; i++) {
+    if (layout.cat[i] !== null) continue
+    const before = layout.cat.slice(i + 1).find((c) => c !== null) ?? layout.total
+    const at = book.insertColumn(name, before) ? before : layout.width
+    const header: RowPatch = Array(at + 1).fill(null)
+    header[at] = CATEGORIES[i]!
+    book.writeRow(name, headerRow, header)
+    // Existing days get 0 in the new column, like every other category cell.
+    for (const [r, row] of book.read(name)!.rows.entries()) {
+      if (!normaliseDateCell(row[0])) continue
+      const zero: RowPatch = Array(at + 1).fill(null)
+      zero[at] = 0
+      book.writeRow(name, data.startRow + r, zero, row)
+    }
+    data = book.read(name)!
+    layout = expenseLayout(data)
+  }
+  return { data, layout }
+}
 
 export interface ExpenseEntry {
   /** Client-generated; makes retries after a network failure idempotent. */
@@ -90,43 +181,50 @@ function toEntries(items: unknown[]): ExpenseEntry[] {
  * in Excel right now. Returns a patch where `null` means "leave this cell untouched".
  * Refuses (throws) rather than overwrite cells it can't interpret.
  */
-export function mergeExpense(existing: Row | null, day: string, entry: ExpenseEntry & { category: Category }): RowPatch {
-  const patch: RowPatch = Array(EXPENSE_HEADERS.length).fill(null)
-  const categoryValues = CATEGORIES.map((c, i) => {
-    const n = readNumber(existing?.[1 + i])
-    if (n === null) throw notANumberError(c)
-    return n
-  })
-  const details = readJsonArray(existing?.[DETAILS_COL])
+export function mergeExpense(
+  existing: Row | null,
+  day: string,
+  entry: ExpenseEntry & { category: Category },
+  layout: ExpenseLayout = DEFAULT_LAYOUT,
+): RowPatch {
+  const patch: RowPatch = Array(layout.width).fill(null)
+  const values = categoryValues(existing, layout)
+  const details = rowDetails(existing, layout)
   if (!details.ok) throw invalidJsonError('Details')
 
-  const col = CATEGORIES.indexOf(entry.category)
-  categoryValues[col] = roundMoney(categoryValues[col]! + entry.amount)
+  const i = CATEGORIES.indexOf(entry.category)
+  const col = layout.cat[i]
+  if (col === null || col === undefined) throw new GraphError('data', `The month's sheet has no ${entry.category} column. Nothing was changed.`)
+  values[i] = roundMoney(values[i]! + entry.amount)
 
   if (!existing) {
     patch[0] = day // written as a text cell, so Excel never turns it into a date serial
-    categoryValues.forEach((v, i) => (patch[1 + i] = v))
+    values.forEach((v, j) => {
+      const c = layout.cat[j]
+      if (c !== null && c !== undefined) patch[c] = v
+    })
   } else {
-    patch[1 + col] = categoryValues[col]!
+    patch[col] = values[i]!
   }
-  patch[TOTAL_COL] = roundMoney(categoryValues.reduce((a, b) => a + b, 0))
-  patch[DETAILS_COL] = JSON.stringify([...details.items, entry])
+  patch[layout.total] = roundMoney(values.reduce((a, b) => a + b, 0))
+  patch[layout.details] = JSON.stringify([...details.items, entry])
   return patch
 }
 
 function snapshot(data: SheetData | null, day: string): ExpenseSnapshot {
+  const layout = expenseLayout(data)
   let monthTotal = 0
   let today: Row | null = null
   for (const row of data?.rows ?? []) {
     const date = normaliseDateCell(row[0])
     if (!date) continue // header or stray rows
-    monthTotal += readNumber(row[TOTAL_COL]) ?? 0
+    monthTotal += rowTotal(row, layout)
     if (date === day) today = row
   }
-  const details = readJsonArray(today?.[DETAILS_COL])
+  const details = rowDetails(today, layout)
   return {
     day,
-    todayTotal: today ? (readNumber(today[TOTAL_COL]) ?? 0) : 0,
+    todayTotal: today ? rowTotal(today, layout) : 0,
     monthTotal: roundMoney(monthTotal),
     entries: details.ok ? toEntries(details.items) : [],
     detailsInvalid: !details.ok,
@@ -169,13 +267,13 @@ export function addExpense(input: NewExpense, now = new Date()): Promise<Expense
 export function writeEntry(book: Book, date: Date, entry: ExpenseEntry & { id: string; category: Category }): SheetData | null {
   const name = sheetName('Expenses', date)
   const day = dayKey(date)
-  const data = book.ensureSheet(name, EXPENSE_HEADERS)
+  const { data, layout } = ensureExpenseSheet(book, name)
   const found = findRow(data, (c) => normaliseDateCell(c) === day)
 
-  const existingDetails = readJsonArray(found?.row[DETAILS_COL])
+  const existingDetails = rowDetails(found?.row, layout)
   if (existingDetails.ok && containsId(existingDetails.items, entry.id)) return null // already saved by an earlier attempt
 
-  const patch = mergeExpense(found?.row ?? null, day, entry)
+  const patch = mergeExpense(found?.row ?? null, day, entry, layout)
   const rowNumber = found?.rowNumber ?? nextRowNumber(data)
   const written = book.writeRow(name, rowNumber, patch, found?.row)
   return withRow(data, rowNumber, written)
@@ -186,32 +284,35 @@ export function writeEntry(book: Book, date: Date, entry: ExpenseEntry & { id: s
  * and drops it from Details. A deleted autopay leaves `{ id, removed: true }` behind so the
  * daily catch-up doesn't add it again. Deleting something already gone changes nothing.
  */
-export function removeExpense(existing: Row, id: string): RowPatch | 'delete-row' | null {
-  const details = readJsonArray(existing[DETAILS_COL])
+export function removeExpense(
+  existing: Row,
+  id: string,
+  layout: ExpenseLayout = DEFAULT_LAYOUT,
+  { keepRow = false }: { keepRow?: boolean } = {},
+): RowPatch | 'delete-row' | null {
+  const details = rowDetails(existing, layout)
   if (!details.ok) throw invalidJsonError('Details')
   const index = details.items.findIndex((x) => isRecord(x) && x.id === id && x.removed !== true)
   if (index === -1) return null
   const entry = details.items[index] as Record<string, unknown>
 
-  const categoryValues = CATEGORIES.map((c, i) => {
-    const n = readNumber(existing[1 + i])
-    if (n === null) throw notANumberError(c)
-    return n
-  })
-  const patch: RowPatch = Array(EXPENSE_HEADERS.length).fill(null)
-  const col = CATEGORIES.indexOf(entry.category as Category)
+  const values = categoryValues(existing, layout)
+  const patch: RowPatch = Array(layout.width).fill(null)
+  const i = CATEGORIES.indexOf(entry.category as Category)
+  const col = i === -1 ? null : layout.cat[i]
   const amount = typeof entry.amount === 'number' ? entry.amount : (readNumber(entry.amount as string) ?? 0)
-  if (col !== -1) {
-    categoryValues[col] = Math.max(0, roundMoney(categoryValues[col]! - amount))
-    patch[1 + col] = categoryValues[col]!
+  if (col !== null && col !== undefined) {
+    values[i] = Math.max(0, roundMoney(values[i]! - amount))
+    patch[col] = values[i]!
   }
-  patch[TOTAL_COL] = roundMoney(categoryValues.reduce((a, b) => a + b, 0))
+  patch[layout.total] = roundMoney(values.reduce((a, b) => a + b, 0))
   const rest = [...details.items]
   if (entry.auto === true) rest[index] = { id, removed: true }
   else rest.splice(index, 1)
-  // Nothing left that day (and no amounts typed straight into Excel): drop the whole row.
-  if (rest.length === 0 && categoryValues.every((v) => v === 0)) return 'delete-row'
-  patch[DETAILS_COL] = JSON.stringify(rest)
+  // Nothing left that day (and no amounts typed straight into Excel): drop the whole row,
+  // unless the caller is about to put something back in it (an edit on the same day).
+  if (!keepRow && rest.length === 0 && values.every((v) => v === 0)) return 'delete-row'
+  patch[layout.details] = JSON.stringify(rest)
   return patch
 }
 
@@ -222,7 +323,7 @@ export function deleteExpense(id: string, now = new Date()): Promise<ExpenseSnap
     transact((book) => {
       const data = book.read(name)
       const found = data && findRow(data, (c) => normaliseDateCell(c) === day)
-      const patch = found ? removeExpense(found.row, id) : null
+      const patch = found ? removeExpense(found.row, id, expenseLayout(data)) : null
       if (!data || !found || !patch) return { result: snapshot(data, day), changed: false }
       if (patch === 'delete-row') {
         book.deleteRow(name, found.rowNumber)
@@ -230,6 +331,72 @@ export function deleteExpense(id: string, now = new Date()): Promise<ExpenseSnap
       }
       const written = book.writeRow(name, found.rowNumber, patch, found.row)
       return { result: snapshot(withRow(data, found.rowNumber, written), day), changed: true }
+    }),
+  )
+}
+
+export interface ExpenseUpdate extends NewExpense {
+  /** The entry being edited, and the day it's on. */
+  originalId: string
+  originalDay: Date
+}
+
+const sameEntry = (x: Record<string, unknown>, e: ExpenseEntry) =>
+  x.item === e.item &&
+  Number(x.amount) === e.amount &&
+  x.category === e.category &&
+  (x.payment ?? undefined) === e.payment &&
+  (x.upiApp ?? undefined) === e.upiApp &&
+  x.time === e.time
+
+/**
+ * Replaces an entry with its edited version, in one upload: takes the original out of its day
+ * (and its amount off that day's totals) and adds the new version to the day it now belongs to,
+ * which may be another day or month. Returns the snapshot of that day.
+ *
+ * Safe to retry: an original that's already gone isn't removed again, and a new version already
+ * in place isn't added again. `id` stays the original's for an ordinary entry; an autopay or
+ * subscription entry gets a new one, because its original id stays behind as the "removed" marker
+ * that stops it being added again.
+ */
+export function updateExpense(input: ExpenseUpdate, now = new Date()): Promise<ExpenseSnapshot> {
+  const at = input.at ?? now
+  const name = sheetName('Expenses', at)
+  const day = dayKey(at)
+  const entry: ExpenseEntry & { id: string; category: Category } = {
+    id: input.id,
+    item: input.item.trim(),
+    amount: input.amount,
+    category: input.category,
+    payment: input.payment,
+    ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
+    time: timeOfDay(at),
+  }
+  const fromName = sheetName('Expenses', input.originalDay)
+  const fromDay = dayKey(input.originalDay)
+  const sameDay = fromDay === day
+
+  return serialized(() =>
+    transact((book) => {
+      let changed = false
+      const data = book.read(fromName)
+      const found = data && findRow(data, (c) => normaliseDateCell(c) === fromDay)
+      if (data && found) {
+        const layout = expenseLayout(data)
+        const details = rowDetails(found.row, layout)
+        if (!details.ok) throw invalidJsonError('Details')
+        const current = details.items.find((x): x is Record<string, unknown> => isRecord(x) && x.id === input.originalId && x.removed !== true)
+        // Already the new version (a retry after the first attempt went through): leave it.
+        const alreadyDone = current && input.id === input.originalId && sameDay && sameEntry(current, entry)
+        if (current && !alreadyDone) {
+          const patch = removeExpense(found.row, input.originalId, layout, { keepRow: sameDay })
+          if (patch === 'delete-row') book.deleteRow(fromName, found.rowNumber)
+          else if (patch) book.writeRow(fromName, found.rowNumber, patch, found.row)
+          changed = true
+        }
+      }
+      if (writeEntry(book, at, entry)) changed = true
+      return { result: snapshot(book.read(name), day), changed }
     }),
   )
 }

@@ -1,11 +1,15 @@
 import { dayKey, normaliseDateCell, sheetName } from '../lib/dates'
-import { isRecord, readJsonArray } from './cells'
-import { DETAILS_COL, loadExpenses, writeEntry, type Category, type ExpenseSnapshot, type PaymentMethod, type UpiApp } from './expenses'
+import { isRecord } from './cells'
+import { expenseLayout, loadExpenses, rowDetails, writeEntry, type Category, type ExpenseSnapshot, type PaymentMethod, type UpiApp } from './expenses'
 import { isGraphError } from './graphClient'
+import { readSubscriptions, subscriptionAutopay } from './subscriptions'
 import { findRow } from './sheets'
 import { ensureMonthSheetOrder, readBook, serialized, transact, type Book } from './workbook'
 
-/** A fixed amount that leaves your account every day on its own, e.g. a UPI autopay. */
+/**
+ * A fixed amount that leaves your account on its own: every day (a UPI autopay), or on one day
+ * of every month (a subscription, see subscriptions.ts).
+ */
 export interface Autopay {
   /** Stable name; part of each entry's id, so a day is never charged twice (across devices too). */
   key: string
@@ -16,6 +20,8 @@ export interface Autopay {
   upiApp?: UpiApp
   /** First day it's added automatically. */
   firstDay: Date
+  /** Monthly on this day (1-31; the 31st means the last day of shorter months). Daily when unset. */
+  dayOfMonth?: number
 }
 
 let autopays: Autopay[] = [
@@ -41,7 +47,6 @@ const MAX_CATCH_UP_DAYS = 366
  */
 export async function applyAutopays(now = new Date()): Promise<number> {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  if (!autopays.some((a) => a.firstDay <= today)) return 0
   // Almost every launch has nothing to add: check the shared read-only copy first, and only
   // parse a copy to change (and upload) when an autopay is actually missing.
   if (missingAutopays(await readBook(), today).length === 0) return 0
@@ -64,17 +69,35 @@ export async function applyAutopays(now = new Date()): Promise<number> {
   )
 }
 
+/** Is `a` charged on day `d`? */
+function isDue(a: Autopay, d: Date): boolean {
+  if (a.dayOfMonth === undefined) return true
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  return d.getDate() === Math.min(a.dayOfMonth, lastDay)
+}
+
+/** The built-in autopays plus the subscriptions listed in the workbook. */
+function allAutopays(book: Book): Autopay[] {
+  return [...autopays, ...readSubscriptions(book).map(subscriptionAutopay)]
+}
+
 /** Every (autopay, day) up to `today` that the workbook doesn't have yet. Reads only. */
 function missingAutopays(book: Book, today: Date): { a: Autopay; d: Date; id: string }[] {
   const missing: { a: Autopay; d: Date; id: string }[] = []
   const earliest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - MAX_CATCH_UP_DAYS)
-  for (const a of autopays.filter((x) => x.firstDay <= today)) {
+  const sheets = new Map<string, ReturnType<Book['read']>>() // each month sheet read once
+  const read = (name: string) => {
+    if (!sheets.has(name)) sheets.set(name, book.read(name))
+    return sheets.get(name)!
+  }
+  for (const a of allAutopays(book).filter((x) => x.firstDay <= today)) {
     const start = a.firstDay > earliest ? a.firstDay : earliest
     for (let d = new Date(start.getFullYear(), start.getMonth(), start.getDate()); d <= today; d.setDate(d.getDate() + 1)) {
+      if (!isDue(a, d)) continue
       const day = dayKey(d)
-      const data = book.read(sheetName('Expenses', d))
+      const data = read(sheetName('Expenses', d))
       const row = data ? findRow(data, (c) => normaliseDateCell(c) === day)?.row : undefined
-      const details = readJsonArray(row?.[DETAILS_COL])
+      const details = rowDetails(row, expenseLayout(data))
       if (!details.ok) continue
       const id = autopayId(a, day)
       if (details.items.filter(isRecord).some((x) => x.id === id || matchesByHand(x, a))) continue
