@@ -28,11 +28,13 @@ npm run dev:mock            # no Microsoft account needed (fake sign-in + fake O
 | ------------------------ | -------- | --------------------------------------------------------------------------------------- |
 | `VITE_MSAL_CLIENT_ID`    | yes      | Application (client) ID of your Entra app registration                                  |
 | `VITE_MSAL_TENANT`       | no       | Defaults to `consumers` (personal Microsoft accounts)                                   |
-| `VITE_ONEDRIVE_DRIVE_ID` | yes*     | ID of your OneDrive (e.g. `DBEAEE3E981CFDB1`). *Omit to use `/me/drive`                  |
-| `VITE_ONEDRIVE_ITEM_ID`  | yes      | DriveItem ID of `MyTracker.xlsx`                                                        |
+| `VITE_ONEDRIVE_DRIVE_ID` | no       | ID of your OneDrive (e.g. `DBEAEE3E981CFDB1`). Omit to use `/me/drive`                   |
+| `VITE_ONEDRIVE_ITEM_ID`  | no       | DriveItem ID of `MyTracker.xlsx`. Without it, or for any other account, see below        |
 | `VITE_MSAL_REDIRECT_URI` | no       | Defaults to the page origin; must exactly match an SPA redirect URI in Entra           |
 
 These values are public: they're compiled into the frontend, and none of them are secrets. `.env` is git-ignored.
+
+**Other accounts and new phones.** When the configured file isn't there or the signed-in account isn't allowed to open it (another person's account gets 403), Daybook uses `MyTracker.xlsx` at the top of that account's own OneDrive, and creates it there, empty, if there isn't one. The address that worked is remembered on the device. The built-in autopays (Jar) are only added to the configured file; subscriptions work in any workbook.
 
 ### Finding your drive and item IDs
 

@@ -99,11 +99,26 @@ describe('the OneDrive file', () => {
     expect(Object.keys(sheets())).toEqual(['Sheet1'])
   })
 
-  it('never creates a workbook when the file is missing; it says so', async () => {
+  it('creates MyTracker.xlsx at the top of the OneDrive when there is none', async () => {
     setup(null)
-    await expect(loadExpenses(SEP30())).rejects.toMatchObject({ kind: 'notFound', message: expect.stringMatching(/Couldn't find MyTracker.xlsx/) })
-    await expect(addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())).rejects.toMatchObject({ kind: 'notFound' })
-    expect(fake.state.file).toBeNull()
+    expect(await loadExpenses(SEP30())).toMatchObject({ todayTotal: 0, entries: [] })
+    expect(fake.calls.filter((c) => c === 'PUT new file')).toHaveLength(1)
+    expect(fake.state.file?.name).toBe('MyTracker.xlsx')
+    const s = await addExpense({ id: id(), amount: 12, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
+    expect(s.todayTotal).toBe(12)
+    expect(Object.keys(sheets())).toEqual([EXP, 'Subscriptions'])
+    expect(fake.calls.filter((c) => c === 'PUT new file')).toHaveLength(1) // made once
+  })
+
+  it('another account (refused the configured file) uses its own, without the built-in autopays', async () => {
+    setup({ [EXP]: [EXPENSE_HEADERS, expRow(50)] }, { itemIds: ['theirs'] })
+    const original = fake.fetch
+    // The configured file is someone else's: Microsoft refuses it.
+    configureGraph({ getToken: async () => 't', fetcher: (input, init) => (String(input).includes('fake-item') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'accessDenied' } }), { status: 403 })) : original(input, init)) })
+    setAutopays([{ key: 'jar', item: 'Jar', amount: 70, category: 'Savings', payment: 'UPI', firstDay: new Date(2026, 8, 29) }])
+    const s = await loadExpensesWithAutopay(SEP30())
+    expect(s.todayTotal).toBe(50) // its own MyTracker.xlsx, found by name; no Jar added to it
+    expect(fake.calls).toContain('GET by name')
     expect(fake.calls).not.toContain('PUT content')
   })
 
@@ -623,7 +638,7 @@ describe('HTTP errors', () => {
     })
     const err: unknown = await addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30()).catch((e: unknown) => e)
     expect(err).toMatchObject({ kind: 'forbidden', code: 'accessDenied' })
-    expect((err as GraphError).message).toMatch(/403 accessDenied, GET item \(drives\): Access denied.*account that owns/)
+    expect((err as GraphError).message).toMatch(/403 accessDenied, GET item \(drives\): Access denied.*allow access to your files/)
     expect(fake.state.file!.base64).toBe(before)
   })
 

@@ -100,6 +100,26 @@ export function createFakeGraph(
       calls.push(`${method} drives path`)
       return error(400, 'invalidRequest', 'Invalid request')
     }
+    // MyTracker.xlsx by name at the top of the OneDrive: found when the file exists, made when it doesn't.
+    const byName = /^\/me\/drive\/root:\/([^/:]+)(:\/content)?$/.exec(path)
+    if (byName) {
+      const [, name, content] = byName
+      const firstId = [...itemIds][0]!
+      if (!content && method === 'GET') {
+        calls.push('GET by name')
+        return state.file && state.file.name === name ? json(200, meta(firstId)) : error(404, 'itemNotFound', 'The resource could not be found.')
+      }
+      if (content && method === 'PUT') {
+        calls.push('PUT new file')
+        if (state.file) return error(409, 'nameAlreadyExists', 'The specified item name already exists.')
+        const body = init?.body
+        const bytes = body instanceof ArrayBuffer || body instanceof Uint8Array ? body : null
+        if (!bytes) return error(400, 'invalidBody')
+        state.file = { name: name!, base64: toBase64(bytes), eTag: nextETag() }
+        onChange?.(state)
+        return json(201, meta(firstId))
+      }
+    }
     const m = /^\/(?:drives\/[^/]+|me\/drive)\/items\/([^/]+)(\/content)?$/.exec(path)
     if (!m) return error(400, 'unsupportedFakeRoute', `${method} ${path}`)
     const [, id, content] = m

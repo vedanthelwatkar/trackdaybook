@@ -1,6 +1,8 @@
 /**
  * Which OneDrive file is the workbook. Both IDs come from `.env`; they identify your file, so
- * they're configuration, not code. See README → "Finding your drive and item IDs".
+ * they're configuration, not code. See README → "Finding your drive and item IDs". Optional:
+ * without them, or for any other account, Daybook uses MyTracker.xlsx at the top of the signed-in
+ * account's OneDrive and creates it there if needed.
  */
 let target = {
   driveId: import.meta.env.VITE_ONEDRIVE_DRIVE_ID?.trim() ?? '',
@@ -20,6 +22,5 @@ export function configError(): string | null {
   if (!import.meta.env.VITE_MSAL_CLIENT_ID) {
     return 'VITE_MSAL_CLIENT_ID is not set. Copy .env.example to .env and add your Entra app registration.'
   }
-  if (!target.itemId) return 'VITE_ONEDRIVE_ITEM_ID is not set. Add the DriveItem ID of MyTracker.xlsx to .env.'
   return null
 }

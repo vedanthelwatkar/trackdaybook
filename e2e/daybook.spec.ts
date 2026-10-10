@@ -414,8 +414,8 @@ test.describe('workbook data safety', () => {
     const name = EXP(new Date())
     const row = sheets[name]![1]!
     row[1] = 300
-    row[9] = 300
-    row[10] = JSON.stringify([...(JSON.parse(row[10] as string) as unknown[]), { id: 'excel', item: 'Chai', amount: 100, category: 'Food', time: '16:00' }])
+    row[10] = 300
+    row[11] = JSON.stringify([...(JSON.parse(row[11] as string) as unknown[]), { id: 'excel', item: 'Chai', amount: 100, category: 'Food', time: '16:00' }])
     await fake.setSheets(page, sheets)
 
     // No reload: the next save starts from the newer file (different eTag), not the app's copy.
@@ -427,15 +427,16 @@ test.describe('workbook data safety', () => {
     await expect(panel(page, 'expenses').getByRole('listitem')).toHaveCount(3)
   })
 
-  test('missing OneDrive file: says so, keeps the entry, creates nothing', async ({ page }, info) => {
+  test('missing OneDrive file: creates MyTracker.xlsx and saves to it', async ({ page }, info) => {
     await start(page, { missingFile: true })
     const p = panel(page, 'expenses')
-    await expect(p.getByRole('alert')).toContainText("Couldn't find MyTracker.xlsx")
+    await expect(p.getByText('₹0').first()).toBeVisible()
     await fillExpense(page, '10', 'Food', 'Tea')
     await p.getByRole('button', { name: 'Add expense' }).click()
-    await expect(p.getByRole('alert').last()).toContainText('Your entry is still here')
-    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('10')
-    expect(await readSheets(page)).toBeNull()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    const sheets = await readSheets(page)
+    expect(sheets).not.toBeNull()
+    expect(Object.keys(sheets!)).toContain('Subscriptions')
     await screenshot(page, info.project.name, 'missing-file')
   })
 })

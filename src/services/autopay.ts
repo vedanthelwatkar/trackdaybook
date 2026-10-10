@@ -1,6 +1,7 @@
 import { dayKey, normaliseDateCell, sheetName } from '../lib/dates'
 import { isRecord } from './cells'
 import { expenseLayout, loadExpenses, rowDetails, writeEntry, type Category, type ExpenseSnapshot, type PaymentMethod, type UpiApp } from './expenses'
+import { usingConfiguredFile } from './driveFile'
 import { isGraphError } from './graphClient'
 import { readSubscriptions, subscriptionAutopay } from './subscriptions'
 import { findRow } from './sheets'
@@ -78,7 +79,8 @@ function isDue(a: Autopay, d: Date): boolean {
 
 /** The built-in autopays plus the subscriptions listed in the workbook. */
 function allAutopays(book: Book): Autopay[] {
-  return [...autopays, ...readSubscriptions(book).map(subscriptionAutopay)]
+  // The built-in ones are the configured file owner's; a workbook Daybook made for another account gets only its subscriptions.
+  return [...(usingConfiguredFile() ? autopays : []), ...readSubscriptions(book).map(subscriptionAutopay)]
 }
 
 /** Every (autopay, day) up to `today` that the workbook doesn't have yet. Reads only. */

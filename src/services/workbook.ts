@@ -237,6 +237,15 @@ function withDeadline<T>(task: () => Promise<T>): Promise<T> {
   })
 }
 
+/** A new, empty MyTracker.xlsx for an account that has none. Its sheets are added as entries are saved. */
+async function newWorkbook(): Promise<ArrayBuffer> {
+  const X = await loadXLSX()
+  const wb = X.utils.book_new()
+  // A workbook needs a sheet; this one is Daybook's own (see subscriptions.ts), filled in on first use.
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([]), 'Subscriptions')
+  return X.write(wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
+}
+
 let cache: { eTag: string; bytes: ArrayBuffer } | null = null
 const setCache = (next: { eTag: string; bytes: ArrayBuffer }) => {
   cache = next
@@ -249,7 +258,7 @@ function latest(): Promise<{ eTag: string; bytes: ArrayBuffer }> {
   inflight ??= withDeadline(async () => {
     void loadXLSX() // fetch the spreadsheet library while the file downloads, not after
     // On a fresh launch, the copy kept on the device is read while OneDrive is asked for the version.
-    const [version, kept] = await Promise.all([currentVersion(), cache ? null : loadCachedFile()])
+    const [version, kept] = await Promise.all([currentVersion(newWorkbook), cache ? null : loadCachedFile()])
     if (!cache && kept) cache = kept
     if (cache?.eTag === version.eTag) return cache
     const bytes = await downloadVersion(version)
