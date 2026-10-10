@@ -598,7 +598,6 @@ describe('HTTP errors', () => {
 
   it.each([
     [401, 'auth'],
-    [403, 'forbidden'],
     [423, 'locked'],
     [500, 'server'],
     [0, 'network'],
@@ -608,6 +607,23 @@ describe('HTTP errors', () => {
     const err: unknown = await addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30()).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(GraphError)
     expect((err as GraphError).kind).toBe(kind)
+    expect(fake.state.file!.base64).toBe(before)
+  })
+
+  it('a 403 on one address tries the next; refused everywhere names the account', async () => {
+    fake.failNext(403, 'accessDenied')
+    const s = await addExpense({ id: id(), amount: 3, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
+    expect(s.todayTotal).toBe(3)
+
+    setup()
+    const before = fake.state.file!.base64
+    configureGraph({
+      getToken: async () => 't',
+      fetcher: async () => new Response(JSON.stringify({ error: { code: 'accessDenied', message: 'Access denied' } }), { status: 403 }),
+    })
+    const err: unknown = await addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30()).catch((e: unknown) => e)
+    expect(err).toMatchObject({ kind: 'forbidden', code: 'accessDenied' })
+    expect((err as GraphError).message).toMatch(/403 accessDenied, GET item \(drives\): Access denied.*account that owns/)
     expect(fake.state.file!.base64).toBe(before)
   })
 

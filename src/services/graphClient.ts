@@ -137,7 +137,14 @@ async function toGraphError(res: Response, label: string): Promise<GraphError> {
     case 401:
       return new GraphError('auth', 'Microsoft access expired. Sign in again to continue.', 401, code)
     case 403:
-      return new GraphError('forbidden', "Daybook doesn't have permission to use your OneDrive files.", 403, code)
+      // Microsoft's code and words included: "accessDenied" from the wrong account reads differently
+      // from a missing permission, and a screenshot then says which.
+      return new GraphError(
+        'forbidden',
+        `Daybook doesn't have permission to use your OneDrive files (403${code ? ` ${code}` : ''}, ${label}${detail ? `: ${detail.slice(0, 160)}` : ''}).`,
+        403,
+        code,
+      )
     case 409:
     case 412:
       return new GraphError('conflict', 'MyTracker.xlsx changed while saving.', res.status, code)

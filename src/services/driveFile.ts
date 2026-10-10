@@ -39,10 +39,12 @@ const candidatePaths = () => {
   return [...(driveId ? ids.map(drivePath) : []), ...ids.map(mePath)]
 }
 
-const isWrongAddress = (e: unknown) => isGraphError(e, 'notFound') || (isGraphError(e) && e.status === 400)
+// 403 too: one address can be refused while another reaches the same file.
+const isWrongAddress = (e: unknown) => isGraphError(e, 'notFound') || isGraphError(e, 'forbidden') || (isGraphError(e) && e.status === 400)
 
 async function getItem(): Promise<{ path: string; item: DriveItem }> {
   let lastError: unknown
+  let forbidden: GraphError | null = null
   for (const path of candidatePaths()) {
     try {
       const item = await graph<DriveItem>('GET', path)
@@ -50,10 +52,20 @@ async function getItem(): Promise<{ path: string; item: DriveItem }> {
       return { path, item }
     } catch (e) {
       if (!isWrongAddress(e)) throw e
+      if (isGraphError(e, 'forbidden')) forbidden ??= e
       lastError = e
     }
   }
   console.warn('[drive] workbook item not found', lastError)
+  // Refused rather than missing: usually signed in with a Microsoft account that doesn't own the file.
+  if (forbidden) {
+    throw new GraphError(
+      'forbidden',
+      `${forbidden.message} Check you're connected with the Microsoft account that owns MyTracker.xlsx.`,
+      403,
+      forbidden.code,
+    )
+  }
   // Every address was rejected as malformed rather than missing: say so, with the code.
   if (isGraphError(lastError) && lastError.status === 400) throw lastError
   throw new GraphError(
