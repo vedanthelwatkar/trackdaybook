@@ -7,6 +7,7 @@ import { configureGraph } from './graphClient'
 import { setAutopays } from './autopay'
 import { loadSummary } from './summary'
 import { forgetWorkbook } from './workbook'
+import { planSplit, type SplitDraft } from '../lib/split'
 
 let fake: FakeGraph
 const sheets = () => base64ToSheets(fake.state.file!.base64)
@@ -107,5 +108,45 @@ describe('split expenses', () => {
 
   it('a split expense that was deleted cannot be ticked', async () => {
     await expect(setRepaid({ id: 'gone', day: '08/10/2026', name: 'Manoj', repaid: true })).rejects.toMatchObject({ kind: 'data' })
+  })
+
+  it('by amount: each person has their own share, yours is the rest', async () => {
+    const s = await addExpense({ ...dinner(), split: [{ name: 'Manoj', share: 1500 }, { name: 'Chetan', share: 500 }, { name: 'Harshada', share: 1200 }] }, OCT8())
+    expect(s.entries[0]!.split!.map((p) => [p.name, p.share])).toEqual([
+      ['Manoj', 1500],
+      ['Chetan', 500],
+      ['Harshada', 1200],
+    ])
+    expect(s.todayTotal).toBe(4000)
+    await setRepaid({ id: 'd', day: '08/10/2026', name: 'Manoj', repaid: true })
+    expect((await loadExpenses(OCT8())).todayTotal).toBe(2500)
+  })
+
+  it('refuses shares that add up to more than the amount', async () => {
+    await expect(addExpense({ ...dinner(), amount: 1000, split: [{ name: 'A', share: 800 }, { name: 'B', share: 300 }] }, OCT8())).rejects.toMatchObject({ kind: 'data' })
+  })
+})
+
+describe('the split form', () => {
+  const draft = (d: Partial<SplitDraft>): SplitDraft => ({ on: true, equal: true, people: [], pending: '', mine: '', ...d })
+  const p = (name: string, share?: string) => ({ name, repaid: false, ...(share === undefined ? {} : { share }) })
+
+  it('equally: everyone including you, and the name being typed', () => {
+    expect(planSplit(draft({ people: [p('Manoj'), p('Chetan')], pending: 'Harshada' }), 4000)).toMatchObject({ issue: null, each: 1000, mine: 1000, back: 3000 })
+  })
+
+  it('by amount: your share is what is left unless you type it', () => {
+    const people = [p('Manoj', '1,500'), p('Chetan', '500')]
+    expect(planSplit(draft({ equal: false, people }), 4000)).toMatchObject({ issue: null, mine: 2000, back: 2000 })
+    expect(planSplit(draft({ equal: false, people, mine: '2,000' }), 4000).issue).toBeNull()
+    expect(planSplit(draft({ equal: false, people, mine: '1,000' }), 4000).issue).toBe('The shares add up to ₹3,000, not ₹4,000.')
+    expect(planSplit(draft({ equal: false, people: [p('Manoj', '5,000')] }), 4000).issue).toMatch(/more than ₹4,000/)
+    expect(planSplit(draft({ equal: false, people: [p('Manoj', '')] }), 4000).issue).toBe('Enter Manoj’s share.')
+    expect(planSplit(draft({ equal: false, people, pending: 'Riya' }), 4000).issue).toBe('Tap Add to include Riya.')
+    expect(planSplit(draft({ equal: false, people: [p('Manoj', '4,000')], mine: '0' }), 4000)).toMatchObject({ issue: null, mine: 0 })
+  })
+
+  it('not split: nothing to save, nothing in the way', () => {
+    expect(planSplit(draft({ on: false, people: [p('Manoj')] }), 4000)).toMatchObject({ people: [], issue: null })
   })
 })

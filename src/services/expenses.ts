@@ -163,8 +163,9 @@ export interface NewExpense {
   upiApp?: UpiApp
   /** When it was spent; defaults to now. May be an earlier day, even in another month. */
   at?: Date
-  /** Paid for others too: their names (and, when editing, who has already paid back). Split equally. */
-  split?: { name: string; repaid?: boolean }[]
+  /** Paid for others too: their names (and, when editing, who has already paid back). Split equally
+   * unless every one of them has a `share`; yours is then whatever is left of the amount. */
+  split?: { name: string; repaid?: boolean; share?: number }[]
 }
 
 /** "UPI · GPay", "Cash", or '' for entries saved before payment methods existed. */
@@ -211,8 +212,12 @@ function buildEntry(input: NewExpense, at: Date): ExpenseEntry & { id: string; c
     time: timeOfDay(at),
   }
   if (people.length === 0) return base
+  const custom = people.every((p) => typeof p.share === 'number' && p.share > 0)
   const share = equalShare(input.amount, people.length)
-  const split = people.map((p) => ({ name: p.name, share, repaid: p.repaid === true }))
+  const split = people.map((p) => ({ name: p.name, share: custom ? roundMoney(p.share!) : share, repaid: p.repaid === true }))
+  if (split.reduce((a, p) => a + p.share, 0) > input.amount + 0.001) {
+    throw new GraphError('data', 'Their shares add up to more than the amount. Nothing was saved.')
+  }
   const back = split.filter((p) => p.repaid).reduce((a, p) => a + p.share, 0)
   return { ...base, amount: roundMoney(input.amount - back), fullAmount: input.amount, split }
 }
@@ -295,7 +300,7 @@ export async function loadExpenses(now = new Date()): Promise<ExpenseSnapshot> {
 }
 
 /** Adds an expense and returns the snapshot of the day it went to (the day the screen is showing). */
-export function addExpense(input: NewExpense, now = new Date()): Promise<ExpenseSnapshot> {
+export async function addExpense(input: NewExpense, now = new Date()): Promise<ExpenseSnapshot> {
   const at = input.at ?? now
   const name = sheetName('Expenses', at)
   const day = dayKey(at)
@@ -412,7 +417,7 @@ const sameEntry = (x: Record<string, unknown>, e: ExpenseEntry) =>
  * subscription entry gets a new one, because its original id stays behind as the "removed" marker
  * that stops it being added again.
  */
-export function updateExpense(input: ExpenseUpdate, now = new Date()): Promise<ExpenseSnapshot> {
+export async function updateExpense(input: ExpenseUpdate, now = new Date()): Promise<ExpenseSnapshot> {
   const at = input.at ?? now
   const name = sheetName('Expenses', at)
   const day = dayKey(at)

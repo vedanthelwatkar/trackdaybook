@@ -712,6 +712,37 @@ test.describe('edit and subscriptions', () => {
     await expect(p.getByRole('list', { name: 'Split with' }).getByRole('listitem')).toHaveCount(3)
   })
 
+  test('split by amount: untick "Split equally", type each share, yours is the rest', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 8, 20, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    await fillExpense(page, '4000', 'Food', 'Dinner')
+    await p.getByRole('button', { name: 'Split with others' }).click()
+    const name = p.getByRole('textbox', { name: 'Name of someone you paid for' })
+    for (const n of ['Manoj', 'Chetan']) {
+      await name.fill(n)
+      await name.press('Enter')
+    }
+    await p.getByRole('checkbox', { name: 'Split equally' }).uncheck()
+    await expect(p.getByRole('textbox', { name: 'Manoj’s share' })).toHaveValue('1,333.33')
+    await p.getByRole('textbox', { name: 'Manoj’s share' }).fill('1500')
+    await p.getByRole('textbox', { name: 'Chetan’s share' }).fill('500')
+    await expect(p.getByText('You ₹2,000 · ₹2,000 to get back')).toBeVisible()
+
+    await p.getByRole('textbox', { name: 'Your share' }).fill('1000')
+    await expect(p.getByText('The shares add up to ₹3,000, not ₹4,000.')).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Add expense' })).toBeDisabled()
+    await screenshot(page, info.project.name, 'split-by-amount')
+    await p.getByRole('textbox', { name: 'Your share' }).fill('2000')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹4,000')
+    const owed = p.getByRole('region', { name: 'Owed to you' })
+    await expect(owed.getByRole('checkbox', { name: /^Manoj paid back ₹1,500/ })).toBeVisible()
+    await owed.getByRole('checkbox', { name: /^Manoj paid back/ }).click()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹2,500')
+  })
+
   test('edit fills the form, Update replaces the entry, Cancel goes back to adding', async ({ page }, info) => {
     await page.clock.install({ time: new Date(2026, 9, 8, 18, 0) })
     await start(page)
@@ -783,7 +814,7 @@ test.describe('summary', () => {
     await expect(p.getByText('Spent in Oct 2026')).toBeVisible()
     await expect(p.getByText('₹300', { exact: true }).first()).toBeVisible()
     await expect(p.getByText('25% less than Sep')).toBeVisible()
-    await expect(p.getByText('Saved (not counted)')).toBeVisible()
+    await expect(p.getByText('Saved', { exact: true })).toBeVisible()
     await expect(p.getByText(/^Nothing on Vehicle/)).toBeVisible()
 
     await p.getByRole('switch', { name: 'Savings' }).click()

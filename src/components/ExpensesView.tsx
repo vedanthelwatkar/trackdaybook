@@ -5,7 +5,8 @@ import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
 import { OwedSection } from './OwedSection'
-import { SplitField, type Person } from './SplitField'
+import { SplitField } from './SplitField'
+import { planSplit, type Person, type SplitDraft } from '../lib/split'
 import { SubscriptionsSection } from './SubscriptionsSection'
 import { useNow } from '../hooks/useNow'
 import { useViewedDay } from '../hooks/useViewedDay'
@@ -17,7 +18,7 @@ import { describeError } from '../services/graphClient'
 import {
   addExpense,
   CATEGORIES,
-  cleanNames,
+  equalShare,
   deleteExpense,
   updateExpense,
   type ExpenseEntry,
@@ -73,11 +74,32 @@ interface Draft {
   split?: Person[]
   /** A name typed but not added yet. */
   splitName?: string
+  /** Split equally (the default; undefined in older drafts), or by the shares typed in. */
+  splitEqual?: boolean
+  /** Your own share as typed when not split equally; blank means whatever is left. */
+  splitMine?: string
 }
-const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '', splitOn: false, split: [], splitName: '' }
+const EMPTY: Draft = {
+  amount: '',
+  category: 'Food',
+  item: '',
+  payment: 'UPI',
+  upiApp: 'GPay',
+  when: '',
+  splitOn: false,
+  split: [],
+  splitName: '',
+  splitEqual: true,
+  splitMine: '',
+}
 
-/** Who the draft is split with, including a name typed but not added yet; empty when it isn't split. */
-const splitPeople = (d: Draft): Person[] => (d.splitOn ? cleanNames([...(d.split ?? []), { name: d.splitName ?? '', repaid: false }]) : [])
+const splitDraft = (d: Draft): SplitDraft => ({
+  on: d.splitOn === true,
+  equal: d.splitEqual !== false,
+  people: d.split ?? [],
+  pending: d.splitName ?? '',
+  mine: d.splitMine ?? '',
+})
 
 /** An entry's payment as one of today's options (older entries used the full card names). */
 function paymentOption(payment: string | undefined, fallback: PaymentMethod): PaymentMethod {
@@ -107,6 +129,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
 
   const amount = parseAmount(draft.amount)
   const amountInvalid = draft.amount !== '' && amount === null
+  const split = planSplit(splitDraft(draft), amount)
 
   useEffect(() => {
     // Wait a frame: the panel was hidden until this render.
@@ -123,11 +146,16 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
     if (!e.id) return
     const time = /^\d{2}:\d{2}$/.test(e.time) ? e.time : '00:00'
     const at = fromLocalInput(`${toLocalInput(view.date).slice(0, 10)}T${time}`) ?? view.date
+    const full = e.fullAmount ?? e.amount
+    // Split equally if every share is the equal one; otherwise show the amounts it was split by.
+    const equal = !e.split || e.split.every((p) => p.share === equalShare(full, e.split!.length))
     setDraft({
-      amount: formatAmountInput(String(e.fullAmount ?? e.amount)),
+      amount: formatAmountInput(String(full)),
       splitOn: (e.split?.length ?? 0) > 0,
-      split: e.split?.map((p) => ({ name: p.name, repaid: p.repaid })) ?? [],
+      splitEqual: equal,
+      split: e.split?.map((p): Person => ({ name: p.name, repaid: p.repaid, ...(equal ? {} : { share: formatAmountInput(String(p.share)) }) })) ?? [],
       splitName: '',
+      splitMine: '',
       category: (CATEGORIES as readonly string[]).includes(e.category) ? (e.category as Category) : 'Other',
       item: e.item,
       payment: paymentOption(e.payment, draft.payment),
@@ -152,7 +180,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
       amountRef.current?.focus()
       return
     }
-    if (when.future) return
+    if (when.future || split.issue) return
     if (editing) {
       // An autopay/subscription entry needs a new id (its own stays behind as the "removed" marker).
       const id = editing.auto ? (draft.id ?? crypto.randomUUID()) : editing.id
@@ -170,7 +198,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
             payment: draft.payment,
             upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
             at: when.picked ?? undefined,
-            split: splitPeople(draft),
+            split: split.people,
           }),
         )
       })
@@ -190,7 +218,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
           payment: draft.payment,
           upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
           at: when.picked ?? undefined,
-          split: splitPeople(draft),
+          split: split.people,
         }),
       )
     })
@@ -362,20 +390,14 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
             />
           </div>
 
-          <SplitField
-            on={draft.splitOn === true}
-            people={draft.split ?? []}
-            pending={draft.splitName ?? ''}
-            amount={amount}
-            onChange={(patch) => update(patch)}
-          />
+          <SplitField draft={splitDraft(draft)} plan={split} amount={amount} onChange={(patch) => update(patch)} />
 
           <div>
             <SubmitButton
               state={submit.state}
               label={editing ? 'Update expense' : 'Add expense'}
               savedLabel={lastSave === 'update' ? 'Updated in Excel' : 'Added to Excel'}
-              disabled={amount === null || when.future}
+              disabled={amount === null || when.future || split.issue !== null}
             />
             {submit.error && <ErrorNote message={submit.error} />}
           </div>
