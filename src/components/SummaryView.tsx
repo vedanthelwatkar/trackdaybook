@@ -20,7 +20,7 @@ import { LoadError, Skeleton } from './ui'
 
 /**
  * Each category keeps one chart color everywhere (its slot in the fixed order). Other, the
- * catch-all, takes the neutral "rest" color. Health, added last, has a ninth slot; bars and the
+ * catch-all, takes the neutral "rest" color. Health and Casual, added later, have the ninth and tenth slots; bars and the
  * legend always carry the category's name, so color is never the only cue.
  */
 const categoryColor = (category: string) => {

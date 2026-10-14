@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import {
   addExpense,
   addSession,
+  DETAILS,
   EXPENSE_HEADERS,
   fake,
   fillExpense,
@@ -12,6 +13,7 @@ import {
   readSheets,
   screenshot,
   start,
+  TOTAL,
   todayTotal,
 } from './helpers'
 
@@ -49,14 +51,14 @@ test.describe('expenses', () => {
 
     const sheet = (await readSheets(page))[EXP(new Date())]!
     expect(sheet).toHaveLength(2) // header + one row for today
-    expect(sheet[1]!.slice(1, 12)).toEqual([550, 500, 0, 0, 0, 0, 0, 0, 0, 0, 1050])
+    expect(sheet[1]!.slice(1, TOTAL + 1)).toEqual([550, 500, ...Array(TOTAL - 3).fill(0), 1050])
 
     // Duplicate item names stay separate entries.
     await addExpense(page, '300', 'Food', "McDonald's")
     await expect(todayTotal(page, 'expenses')).toHaveText('₹1,350')
     const row = (await readSheets(page))[EXP(new Date())]!
     expect(row).toHaveLength(2)
-    const details = JSON.parse(row[1]![12] as string) as { id: string; item: string; amount: number; category: string }[]
+    const details = JSON.parse(row[1]![DETAILS] as string) as { id: string; item: string; amount: number; category: string }[]
     expect(details.map((d) => [d.item, d.amount, d.category])).toEqual([
       ["McDonald's", 200, 'Food'],
       ['Dinner', 350, 'Food'],
@@ -88,7 +90,7 @@ test.describe('expenses', () => {
     await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
     await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
     await expect(p.getByRole('textbox', { name: 'Where / What' })).toHaveValue('')
-    expect(JSON.parse((await readSheets(page))[EXP(new Date())]![1]![12] as string)).toHaveLength(1)
+    expect(JSON.parse((await readSheets(page))[EXP(new Date())]![1]![DETAILS] as string)).toHaveLength(1)
   })
 
   test('amount validation', async ({ page }) => {
@@ -135,7 +137,7 @@ test.describe('expenses', () => {
     await expect(p.getByRole('listitem').nth(1)).toContainText('Debit Card')
 
     const now = new Date()
-    const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![12]))
+    const details = JSON.parse(String((await readSheets(page))[EXP(now)]![1]![DETAILS]))
     expect(details[0]).toMatchObject({ item: 'Shoes', payment: 'Debit Card' })
     expect(details[0]).not.toHaveProperty('upiApp')
     expect(details[1]).toMatchObject({ item: 'Chai', payment: 'UPI', upiApp: 'Paytm' })
@@ -160,7 +162,7 @@ test.describe('delete', () => {
 
     const row = (await readSheets(page))[EXP(new Date())]![1]!
     expect(row[1]).toBe(405)
-    expect(JSON.parse(String(row[12])).map((d: { item: string }) => d.item)).toEqual(['Coffee'])
+    expect(JSON.parse(String(row[DETAILS])).map((d: { item: string }) => d.item)).toEqual(['Coffee'])
   })
 
   test('deleting a study session', async ({ page }) => {
@@ -414,8 +416,8 @@ test.describe('workbook data safety', () => {
     const name = EXP(new Date())
     const row = sheets[name]![1]!
     row[1] = 300
-    row[11] = 300
-    row[12] = JSON.stringify([...(JSON.parse(row[12] as string) as unknown[]), { id: 'excel', item: 'Chai', amount: 100, category: 'Food', time: '16:00' }])
+    row[TOTAL] = 300
+    row[DETAILS] = JSON.stringify([...(JSON.parse(row[DETAILS] as string) as unknown[]), { id: 'excel', item: 'Chai', amount: 100, category: 'Food', time: '16:00' }])
     await fake.setSheets(page, sheets)
 
     // No reload: the next save starts from the newer file (different eTag), not the app's copy.
@@ -423,7 +425,7 @@ test.describe('workbook data safety', () => {
     await expect(todayTotal(page, 'expenses')).toHaveText('₹450')
     const after = (await readSheets(page))[name]!
     expect(after[1]![1]).toBe(450)
-    expect((JSON.parse(after[1]![12] as string) as { item: string }[]).map((e) => e.item)).toEqual(['Lunch', 'Chai', 'Snacks'])
+    expect((JSON.parse(after[1]![DETAILS] as string) as { item: string }[]).map((e) => e.item)).toEqual(['Lunch', 'Chai', 'Snacks'])
     await expect(panel(page, 'expenses').getByRole('listitem')).toHaveCount(3)
   })
 
@@ -480,7 +482,7 @@ test.describe('date and time', () => {
     await expect(p.getByText('Yesterday · 21:30')).toBeVisible() // stays picked for the next entry
     const wb = await readSheets(page)
     expect(wb['Sep 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['30/09/2026', 570])
-    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![12] as string)).toMatchObject([{ item: 'Lunch' }, { item: 'Dinner', time: '21:30' }])
+    expect(JSON.parse(wb['Sep 2026 - Expenses']![1]![DETAILS] as string)).toMatchObject([{ item: 'Lunch' }, { item: 'Dinner', time: '21:30' }])
     expect(wb['Oct 2026 - Expenses']).toBeUndefined()
 
     // ↺ goes back to now, and to today's figures.
@@ -519,7 +521,7 @@ test.describe('month rollover', () => {
     await addExpense(page, '40', 'Food', 'Midnight snack')
     const wb = await readSheets(page)
     expect(Object.keys(wb).sort()).toEqual(['Oct 2026 - Expenses', 'Sep 2026 - Expenses', 'Sep 2026 - Study', 'Sheet1'])
-    expect(wb['Sep 2026 - Expenses']!.map((r) => r[11])).toEqual(['Total', 300])
+    expect(wb['Sep 2026 - Expenses']!.map((r) => r[TOTAL])).toEqual(['Total', 300])
     expect(wb['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 40])
     expect(wb['Sep 2026 - Study']![1]![1]).toBe(30)
   })
@@ -701,8 +703,8 @@ test.describe('edit and subscriptions', () => {
     await screenshot(page, info.project.name, 'owed')
 
     const row = (await readSheets(page))['Oct 2026 - Expenses']![1]!
-    expect([row[1], row[11]]).toEqual([3000, 3000])
-    expect(JSON.parse(row[12] as string)[0]).toMatchObject({ amount: 3000, fullAmount: 4000 })
+    expect([row[1], row[TOTAL]]).toEqual([3000, 3000])
+    expect(JSON.parse(row[DETAILS] as string)[0]).toMatchObject({ amount: 3000, fullAmount: 4000 })
 
     // Editing keeps who has paid back.
     await p.getByRole('button', { name: 'Edit Dinner ₹3,000' }).click()
@@ -734,7 +736,7 @@ test.describe('edit and subscriptions', () => {
     await expect(p.getByText('Shirt')).toBeVisible()
     await expect(p.getByRole('button', { name: 'Add expense' })).toBeVisible()
     const row = (await readSheets(page))['Oct 2026 - Expenses']![1]!
-    expect([row[1], row[5], row[11]]).toEqual([50, 450, 500]) // Food, Shopping, Total
+    expect([row[1], row[5], row[TOTAL]]).toEqual([50, 450, 500]) // Food, Shopping, Total
 
     await p.getByRole('button', { name: 'Edit Tea ₹50' }).click()
     await p.getByRole('button', { name: 'Cancel' }).click()

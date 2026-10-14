@@ -16,9 +16,9 @@ function setup(initial: Sheets) {
   configureGraph({ getToken: async () => 't', fetcher: fake.fetch })
 }
 
-// Date, Food, Vehicle, Savings, Quick Commerce, Shopping, Travelling, Utilities, Subscriptions, Health, Other, Total, Details
+// Date, Food, Vehicle, Savings, Quick Commerce, Shopping, Travelling, Utilities, Subscriptions, Health, Casual, Other, Total, Details
 const day = (date: string, cats: Partial<Record<number, number>>, details: unknown[] = []) => {
-  const values = Array.from({ length: 10 }, (_, i) => cats[i] ?? 0)
+  const values = Array.from({ length: 11 }, (_, i) => cats[i] ?? 0)
   return [date, ...values, values.reduce((a, b) => a + b, 0), JSON.stringify(details)]
 }
 const e = (item: string, amount: number, category: string, payment?: string) => ({ id: item, item, amount, category, payment, time: '10:00' })
@@ -53,7 +53,7 @@ describe('month summary', () => {
     expect(x.perDay).toBe(roundTo(31225.25 / 3)) // three days of October have passed
     expect(x.biggest).toMatchObject({ value: 30520 })
     expect(x.byCategory.find((c) => c.category === 'Food')!.amount).toBe(951)
-    expect(x.byCategory.map((c) => c.category)).toEqual(['Food', 'Vehicle', 'Savings', 'Quick Commerce', 'Shopping', 'Travelling', 'Utilities', 'Subscriptions', 'Health', 'Other'])
+    expect(x.byCategory.map((c) => c.category)).toEqual(['Food', 'Vehicle', 'Savings', 'Quick Commerce', 'Shopping', 'Travelling', 'Utilities', 'Subscriptions', 'Health', 'Casual', 'Other'])
   })
 
   it('the spending view leaves savings out everywhere', async () => {

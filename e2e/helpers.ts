@@ -4,6 +4,10 @@ export type Cell = string | number | boolean
 export type Sheets = Record<string, Cell[][]>
 
 export const EXPENSE_HEADERS = ['Date', 'Food', 'Vehicle', 'Savings', 'Quick Commerce', 'Shopping', 'Travelling', 'Utilities', 'Other', 'Total', 'Details']
+/** The columns once Daybook has written to a sheet (it adds the categories that came later). Keep in step with src/services/expenses.ts. */
+const SAVED_HEADERS = ['Date', 'Food', 'Vehicle', 'Savings', 'Quick Commerce', 'Shopping', 'Travelling', 'Utilities', 'Subscriptions', 'Health', 'Casual', 'Other', 'Total', 'Details']
+export const TOTAL = SAVED_HEADERS.indexOf('Total')
+export const DETAILS = SAVED_HEADERS.indexOf('Details')
 
 /** Opens the app. Storage is seeded once per test (reloads and reopened tabs keep their data). */
 export async function start(page: Page, opts: { signedIn?: boolean; sheets?: Sheets; missingFile?: boolean } = {}) {

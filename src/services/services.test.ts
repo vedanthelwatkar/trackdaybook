@@ -38,7 +38,7 @@ const editElsewhere = (edit: (s: Sheets) => void) => {
 
 let n = 0
 const id = () => `id-${++n}`
-const expRow = (food: number, details: unknown[] = []) => ['30/09/2026', food, 0, 0, 0, 0, 0, 0, 0, 0, 0, food, JSON.stringify(details)]
+const expRow = (food: number, details: unknown[] = []) => ['30/09/2026', food, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, food, JSON.stringify(details)]
 
 describe('the OneDrive file', () => {
   beforeEach(() => setup())
@@ -48,7 +48,7 @@ describe('the OneDrive file', () => {
     const s = sheets()
     expect(Object.keys(s)).toEqual([EXP, 'Sheet1']) // month sheets first, other sheets after
     expect(s[EXP]![0]).toEqual(EXPENSE_HEADERS)
-    expect(s[EXP]![1]!.slice(0, 12)).toEqual(['30/09/2026', 450, 0, 0, 0, 0, 0, 0, 0, 0, 0, 450])
+    expect(s[EXP]![1]!.slice(0, 13)).toEqual(['30/09/2026', 450, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 450])
   })
 
   it('doesn’t grow the file on every save when Excel’s theme has non-ASCII font names', async () => {
@@ -71,7 +71,7 @@ describe('the OneDrive file', () => {
       { id: id(), amount: 900, category: 'Shopping', payment: 'Debit Card', upiApp: 'Paytm', item: 'Shoes' },
       SEP30(10, 0),
     )
-    const details = JSON.parse(String(sheets()[EXP]![1]![12]))
+    const details = JSON.parse(String(sheets()[EXP]![1]![13]))
     expect(details[0]).toMatchObject({ payment: 'UPI', upiApp: 'GPay' })
     expect(details[1]).toMatchObject({ payment: 'Debit Card' })
     expect(details[1]).not.toHaveProperty('upiApp')
@@ -179,7 +179,7 @@ describe('the OneDrive file', () => {
     setup({
       [EXP]: [EXPENSE_HEADERS, expRow(50)],
       [STU]: [STUDY_HEADERS, ['30/09/2026', 30, '[]']],
-      'Oct 2026 - Expenses': [EXPENSE_HEADERS, ['01/10/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '[]']],
+      'Oct 2026 - Expenses': [EXPENSE_HEADERS, ['01/10/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '[]']],
     })
     await loadExpensesWithAutopay(OCT1)
     expect(Object.keys(sheets())).toEqual(['Oct 2026 - Expenses', EXP, STU])
@@ -201,7 +201,7 @@ describe('the OneDrive file', () => {
   it('stays fast when Excel declares a sheet far beyond its data', async () => {
     const ws = XLSX.utils.aoa_to_sheet([EXPENSE_HEADERS, expRow(50, [{ id: 'old', item: 'Tea', amount: 50, category: 'Food', time: '08:00' }])])
     // Excel can declare all 1,048,576 rows after whole-column formatting; 300k keeps the fixture quick to build.
-    ws['!ref'] = 'A1:M300000'
+    ws['!ref'] = 'A1:N300000'
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, EXP)
     fake.replaceContent(toBase64(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer))
@@ -242,7 +242,7 @@ describe('the OneDrive file', () => {
     const notes = XLSX.utils.aoa_to_sheet([['Budget', 1000], ['Left', { f: 'B1-500', v: 500 }]])
     notes['!cols'] = [{ wch: 30 }]
     XLSX.utils.book_append_sheet(wb, notes, 'Notes')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([EXPENSE_HEADERS, ['29/09/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[]']]), EXP)
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([EXPENSE_HEADERS, ['29/09/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[]']]), EXP)
     fake.state.file!.base64 = toBase64(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer)
 
     await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
@@ -250,7 +250,7 @@ describe('the OneDrive file', () => {
     expect(after.SheetNames).toEqual([EXP, 'Notes']) // month sheets first; Notes keeps its contents
     expect(after.Sheets.Notes!.B2!.f).toBe('B1-500')
     expect(after.Sheets.Notes!['!cols']![0]!.wch).toBe(30)
-    expect(base64ToSheets(fake.state.file!.base64)[EXP]![1]).toEqual(['29/09/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[]'])
+    expect(base64ToSheets(fake.state.file!.base64)[EXP]![1]).toEqual(['29/09/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[]'])
   })
 })
 
@@ -264,8 +264,8 @@ describe('expenses', () => {
 
     const rows = sheets()[EXP]!
     expect(rows).toHaveLength(2)
-    expect(rows[1]!.slice(0, 12)).toEqual(['30/09/2026', 550, 500, 0, 0, 0, 0, 0, 0, 0, 0, 1050])
-    expect(JSON.parse(rows[1]![12] as string)).toMatchObject([
+    expect(rows[1]!.slice(0, 13)).toEqual(['30/09/2026', 550, 500, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1050])
+    expect(JSON.parse(rows[1]![13] as string)).toMatchObject([
       { item: "McDonald's", amount: 200, category: 'Food', time: '14:20' },
       { item: 'Dinner', amount: 350, category: 'Food', time: '20:15' },
       { item: 'Petrol', amount: 500, category: 'Vehicle', time: '18:45' },
@@ -291,7 +291,7 @@ describe('expenses', () => {
   })
 
   it('finds today’s row when Excel turned the date into a serial number, and leaves that cell as it was', async () => {
-    setup({ [EXP]: [EXPENSE_HEADERS, [46295, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '[]']] })
+    setup({ [EXP]: [EXPENSE_HEADERS, [46295, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '[]']] })
     await addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30())
     expect(sheets()[EXP]).toHaveLength(2)
     expect(sheets()[EXP]![1]!.slice(0, 2)).toEqual([46295, 6])
@@ -355,7 +355,7 @@ describe('backdated expenses', () => {
       OCT1,
     )
     expect(sheets()[EXP]![1]!.slice(0, 2)).toEqual(['30/09/2026', 450])
-    expect(JSON.parse(sheets()[EXP]![1]![12] as string)).toMatchObject([{ item: 'Dinner', time: '21:30' }])
+    expect(JSON.parse(sheets()[EXP]![1]![13] as string)).toMatchObject([{ item: 'Dinner', time: '21:30' }])
     expect(sheets()['Oct 2026 - Expenses']![1]!.slice(0, 2)).toEqual(['01/10/2026', 100])
     expect(s).toMatchObject({ day: '30/09/2026', todayTotal: 450, monthTotal: 450 })
     expect(s.entries.map((e) => e.item)).toEqual(['Dinner'])
@@ -392,8 +392,8 @@ describe('stale data: every save rebuilds from the latest file', () => {
     const s = await addExpense({ id: 'c', amount: 150, category: 'Food', payment: 'Cash', item: 'Snacks' }, SEP30(18))
     const row = sheets()[EXP]![1]!
     expect(row[1]).toBe(450)
-    expect(row[11]).toBe(450)
-    expect((JSON.parse(row[12] as string) as { id: string }[]).map((e) => e.id)).toEqual(['a', 'b', 'c'])
+    expect(row[12]).toBe(450)
+    expect((JSON.parse(row[13] as string) as { id: string }[]).map((e) => e.id)).toEqual(['a', 'b', 'c'])
     expect(s).toMatchObject({ todayTotal: 450, monthTotal: 450 })
   })
 
@@ -427,7 +427,7 @@ describe('stale data: every save rebuilds from the latest file', () => {
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(2) // first rejected with 412
     const row = sheets()[EXP]![1]!
     expect(row[1]).toBe(450)
-    expect((JSON.parse(row[12] as string) as { id: string }[]).map((e) => e.id)).toEqual(['a', 'phone', 'c'])
+    expect((JSON.parse(row[13] as string) as { id: string }[]).map((e) => e.id)).toEqual(['a', 'phone', 'c'])
     expect(s.todayTotal).toBe(450)
   })
 
@@ -500,7 +500,7 @@ describe('retries after a lost response', () => {
 })
 
 describe('invalid workbook data is never overwritten', () => {
-  const withDetails = (cell: string) => setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, cell]] })
+  const withDetails = (cell: string) => setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, cell]] })
 
   it.each([
     ['not JSON', 'oops'],
@@ -513,7 +513,7 @@ describe('invalid workbook data is never overwritten', () => {
     const err = await addExpense({ id: id(), amount: 1, category: 'Food', payment: 'Cash', item: 'x' }, SEP30()).catch((e: unknown) => e)
     expect(err).toMatchObject({ kind: 'data', message: expect.stringMatching(/Details cell contains invalid JSON/) })
     expect(fake.calls).not.toContain('PUT content')
-    expect(sheets()[EXP]![1]![12]).toBe(cell)
+    expect(sheets()[EXP]![1]![13]).toBe(cell)
     expect(await loadExpenses(SEP30())).toMatchObject({ detailsInvalid: true, todayTotal: 5, entries: [] })
   })
 
@@ -529,7 +529,7 @@ describe('invalid workbook data is never overwritten', () => {
     const odd = [null, 7, { amount: '120', category: 'Food' }, { id: 42, item: 'Old', amount: 80 }, { id: 'ok', item: 'Tea', amount: 20, category: 'Food', time: '10:00' }]
     withDetails(JSON.stringify(odd))
     const s = await addExpense({ id: 'new', amount: 30, category: 'Food', payment: 'Cash', item: 'Bun' }, SEP30())
-    const stored = JSON.parse(sheets()[EXP]![1]![12] as string) as unknown[]
+    const stored = JSON.parse(sheets()[EXP]![1]![13] as string) as unknown[]
     expect(stored.slice(0, 5)).toEqual(odd)
     expect(s.entries.map((e) => [e.id, e.item, e.amount])).toEqual([
       [undefined, '', 120],
@@ -589,7 +589,7 @@ describe('month and year rollover', () => {
     setup({
       'Oct 2026 - Expenses': [
         EXPENSE_HEADERS,
-        ['01/10/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[{"id":"pre","item":"x","amount":10,"category":"Food","time":"00:01"}]'],
+        ['01/10/2026', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, '[{"id":"pre","item":"x","amount":10,"category":"Food","time":"00:01"}]'],
       ],
     })
     const s = await addExpense({ id: id(), amount: 5, category: 'Food', payment: 'Cash', item: 'y' }, OCT1)
@@ -603,7 +603,7 @@ describe('month and year rollover', () => {
     const s = await addExpense({ id: id(), amount: 50, category: 'Food', payment: 'Cash', item: 'New year' }, new Date(2027, 0, 1, 0, 1))
     expect(Object.keys(sheets()).sort()).toEqual(['Dec 2026 - Expenses', 'Jan 2027 - Expenses', 'Sheet1'])
     expect(sheets()['Jan 2027 - Expenses']![1]![0]).toBe('01/01/2027')
-    expect(sheets()['Dec 2026 - Expenses']![1]![11]).toBe(100)
+    expect(sheets()['Dec 2026 - Expenses']![1]![12]).toBe(100)
     expect(s).toMatchObject({ day: '01/01/2027', todayTotal: 50, monthTotal: 50 })
   })
 })
@@ -687,15 +687,15 @@ describe('daily autopay', () => {
     setAutopays([jar(new Date(2026, 8, 29))])
     expect(await applyAutopays(OCT2)).toBe(4)
     const s = sheets()
-    expect(s[EXP]!.slice(1).map((r) => [r[0], r[SAVINGS], r[11]])).toEqual([
+    expect(s[EXP]!.slice(1).map((r) => [r[0], r[SAVINGS], r[12]])).toEqual([
       ['29/09/2026', 70, 70],
       ['30/09/2026', 70, 70],
     ])
-    expect(s[OCT]!.slice(1).map((r) => [r[0], r[SAVINGS], r[11]])).toEqual([
+    expect(s[OCT]!.slice(1).map((r) => [r[0], r[SAVINGS], r[12]])).toEqual([
       ['01/10/2026', 70, 70],
       ['02/10/2026', 70, 70],
     ])
-    expect(JSON.parse(String(s[OCT]![2]![12]))).toEqual([
+    expect(JSON.parse(String(s[OCT]![2]![13]))).toEqual([
       { id: 'autopay:jar:02/10/2026', item: 'Jar', amount: 70, category: 'Savings', payment: 'UPI', upiApp: 'GPay', time: '00:00', auto: true },
     ])
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(1)
@@ -714,7 +714,7 @@ describe('daily autopay', () => {
     setup({ [EXP]: [EXPENSE_HEADERS, expRow(405, [{ id: 'a', item: 'Coffee', amount: 405, category: 'Food', time: '03:31' }])] })
     setAutopays([jar(new Date(2026, 8, 30))])
     const s = await loadExpensesWithAutopay(SEP30())
-    expect(sheets()[EXP]![1]!.slice(0, 12)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 0, 0, 475])
+    expect(sheets()[EXP]![1]!.slice(0, 13)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 0, 0, 0, 475])
     expect(s).toMatchObject({ todayTotal: 475 })
     expect(s.entries.map((e) => [e.item, e.auto])).toEqual([
       ['Coffee', undefined],
@@ -723,17 +723,17 @@ describe('daily autopay', () => {
   })
 
   it('skips a day where Jar ₹70 was already entered by hand', async () => {
-    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 0, 0, 70, 0, 0, 0, 0, 0, 0, 0, 70, JSON.stringify([{ id: 'm', item: 'Jar', amount: 70, category: 'Savings', time: '03:39' }])]] })
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 0, 0, 70, 0, 0, 0, 0, 0, 0, 0, 0, 70, JSON.stringify([{ id: 'm', item: 'Jar', amount: 70, category: 'Savings', time: '03:39' }])]] })
     setAutopays([jar(new Date(2026, 8, 30))])
     expect(await applyAutopays(SEP30())).toBe(0)
     expect(fake.calls.filter((c) => c === 'PUT content')).toHaveLength(0)
   })
 
   it('leaves an unreadable day alone but still adds the others', async () => {
-    setup({ [EXP]: [EXPENSE_HEADERS, ['29/09/2026', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '{broken']] })
+    setup({ [EXP]: [EXPENSE_HEADERS, ['29/09/2026', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '{broken']] })
     setAutopays([jar(new Date(2026, 8, 29))])
     expect(await applyAutopays(SEP30())).toBe(1)
-    expect(sheets()[EXP]![1]![12]).toBe('{broken')
+    expect(sheets()[EXP]![1]![13]).toBe('{broken')
     expect(sheets()[EXP]![2]!.slice(0, 4)).toEqual(['30/09/2026', 0, 0, 70])
   })
 
@@ -753,7 +753,7 @@ describe('deleting today’s entries', () => {
     await addExpense({ id: 'b', amount: 120.5, category: 'Food', payment: 'Cash', item: 'Lunch' }, SEP30(13))
     await addExpense({ id: 'c', amount: 70, category: 'Savings', payment: 'Cash', item: 'Jar' }, SEP30(14))
     const s = await deleteExpense('b', SEP30(15))
-    expect(sheets()[EXP]![1]!.slice(0, 12)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 0, 0, 475])
+    expect(sheets()[EXP]![1]!.slice(0, 13)).toEqual(['30/09/2026', 405, 0, 70, 0, 0, 0, 0, 0, 0, 0, 0, 475])
     expect(s).toMatchObject({ todayTotal: 475, monthTotal: 475 })
     expect(s.entries.map((e) => e.id)).toEqual(['a', 'c'])
   })
@@ -778,9 +778,9 @@ describe('deleting today’s entries', () => {
   })
 
   it('keeps the row when amounts typed straight into Excel would otherwise be lost', async () => {
-    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, JSON.stringify([{ id: 'a', item: 'Tea', amount: 20, category: 'Food', time: '09:00' }])]] })
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, JSON.stringify([{ id: 'a', item: 'Tea', amount: 20, category: 'Food', time: '09:00' }])]] })
     await deleteExpense('a', SEP30())
-    expect(sheets()[EXP]![1]!.slice(0, 13)).toEqual(['30/09/2026', 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, '[]'])
+    expect(sheets()[EXP]![1]!.slice(0, 14)).toEqual(['30/09/2026', 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, '[]'])
   })
 
   it('a deleted autopay stays deleted: it is not added back on the next load', async () => {
@@ -788,15 +788,15 @@ describe('deleting today’s entries', () => {
     await applyAutopays(SEP30())
     const s = await deleteExpense('autopay:jar:30/09/2026', SEP30())
     expect(s.entries).toEqual([])
-    expect(JSON.parse(String(sheets()[EXP]![1]![12]))).toEqual([{ id: 'autopay:jar:30/09/2026', removed: true }])
+    expect(JSON.parse(String(sheets()[EXP]![1]![13]))).toEqual([{ id: 'autopay:jar:30/09/2026', removed: true }])
     expect(await applyAutopays(SEP30(22))).toBe(0)
     expect((await loadExpenses(SEP30(22))).todayTotal).toBe(0)
   })
 
   it('refuses to delete when Details is invalid JSON, and changes nothing', async () => {
-    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '{broken']] })
+    setup({ [EXP]: [EXPENSE_HEADERS, ['30/09/2026', 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, '{broken']] })
     await expect(deleteExpense('a', SEP30())).rejects.toMatchObject({ kind: 'data' })
-    expect(sheets()[EXP]![1]![12]).toBe('{broken')
+    expect(sheets()[EXP]![1]![13]).toBe('{broken')
   })
 
   it('removes a study session and its minutes', async () => {

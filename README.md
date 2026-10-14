@@ -84,9 +84,9 @@ One sheet pair per month, created automatically the first time you save in that 
 
 **Expenses:** one row per day. Columns are found by their header, so a sheet from before a category existed still reads correctly; the first time Daybook writes to it, the missing column is inserted where it belongs (moving the cells to its right along, column widths included), or added after the last column if the sheet has formulas or merged cells.
 
-| Date       | Food | Vehicle | Savings | Quick Commerce | Shopping | Travelling | Utilities | Subscriptions | Health | Other | Total | Details |
-| ---------- | ---- | ------- | ------- | -------------- | -------- | ---------- | --------- | ------------- | ------ | ----- | ----- | ------- |
-| 30/09/2026 | 550  | 500     | 0       | 420            | 1200     | 0          | 0         | 0             | 0      | 100   | 2770  | `[…]`   |
+| Date       | Food | Vehicle | Savings | Quick Commerce | Shopping | Travelling | Utilities | Subscriptions | Health | Casual | Other | Total | Details |
+| ---------- | ---- | ------- | ------- | -------------- | -------- | ---------- | --------- | ------------- | ------ | ------ | ----- | ----- | ------- |
+| 30/09/2026 | 550  | 500     | 0       | 420            | 1200     | 0          | 0         | 0             | 0      | 0      | 100   | 2770  | `[…]`   |
 
 `Details` is a JSON array: `[{ "id": "…", "item": "McDonald's", "amount": 200, "category": "Food", "payment": "UPI", "upiApp": "GPay", "time": "14:20" }, …]`
 

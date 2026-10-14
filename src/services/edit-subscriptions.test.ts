@@ -51,9 +51,9 @@ describe('sheets from before the Subscriptions category', () => {
     await addExpense({ id: 'n', amount: 199, category: 'Subscriptions', item: 'Netflix', payment: 'UPI', upiApp: 'GPay' }, OCT8())
     const rows = sheets()[OCT]!
     expect(rows[0]).toEqual(EXPENSE_HEADERS)
-    expect(rows[1]!.slice(0, 12)).toEqual(['07/10/2026', 20, 0, 0, 0, 0, 0, 0, 0, 0, 500, 520]) // blank Subscriptions reads as 0
-    expect(JSON.parse(rows[1]![12] as string)).toEqual([tea, gift])
-    expect(rows[2]!.slice(0, 12)).toEqual(['08/10/2026', 0, 0, 0, 0, 0, 0, 0, 199, 0, 0, 199])
+    expect(rows[1]!.slice(0, 13)).toEqual(['07/10/2026', 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 500, 520]) // blank Subscriptions reads as 0
+    expect(JSON.parse(rows[1]![13] as string)).toEqual([tea, gift])
+    expect(rows[2]!.slice(0, 13)).toEqual(['08/10/2026', 0, 0, 0, 0, 0, 0, 0, 199, 0, 0, 0, 199])
   })
 
   it('moves column widths with their columns (Details stays wide)', async () => {
@@ -65,8 +65,8 @@ describe('sheets from before the Subscriptions category', () => {
     await addExpense({ id: 'x', amount: 5, category: 'Food', item: 'x', payment: 'Cash' }, OCT8())
     const after = XLSX.read(fake.state.file!.base64, { type: 'base64', cellStyles: true }).Sheets[OCT]!
     const widths = (after['!cols'] ?? []).map((c) => Math.round(c?.wch ?? c?.width ?? 0))
-    expect(widths[12]).toBeGreaterThan(100) // Details, now column M
-    expect(widths[11]).toBeLessThan(20) // Total
+    expect(widths[13]).toBeGreaterThan(100) // Details, now column N
+    expect(widths[12]).toBeLessThan(20) // Total
   })
 
   it('on a sheet with formulas, get the column at the end instead, so no formula breaks', async () => {
@@ -100,7 +100,7 @@ describe('editing an expense', () => {
       ['a', 'Shirt', 450, 'Shopping', 'Cash', undefined, '14:30'],
     ])
     const row = sheets()[OCT]![1]!
-    expect([row[1], row[5], row[11]]).toEqual([50, 450, 500]) // Food, Shopping, Total
+    expect([row[1], row[5], row[12]]).toEqual([50, 450, 500]) // Food, Shopping, Total
   })
 
   it('to another day in another month: leaves the old day, joins the new one', async () => {
@@ -165,7 +165,7 @@ describe('subscriptions', () => {
     expect(await applyAutopays(new Date(2027, 0, 20))).toBe(3) // 5 Nov, 5 Dec, 5 Jan
     const nov = sheets()['Nov 2026 - Expenses']!
     expect(nov[1]!.slice(0, 1)).toEqual(['05/11/2026'])
-    expect(JSON.parse(nov[1]![12] as string)).toMatchObject([
+    expect(JSON.parse(nov[1]![13] as string)).toMatchObject([
       { id: 'autopay:sub-nf:05/11/2026', item: 'Netflix', amount: 199, category: 'Subscriptions', payment: 'UPI', upiApp: 'GPay', auto: true },
     ])
     expect(await applyAutopays(new Date(2027, 0, 20))).toBe(0)
