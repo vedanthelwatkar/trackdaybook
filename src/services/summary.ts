@@ -16,6 +16,7 @@ import {
   type ExpenseLayout,
   type PaymentMethod,
 } from './expenses'
+import { incomeIn, readIncome, type Income } from './income'
 import { readBook, type Book } from './workbook'
 
 
@@ -78,6 +79,37 @@ export interface Summary {
   /** The same with the Savings column and Savings entries left out: money actually spent. */
   spending: ExpenseSummary
   study: StudySummary
+  income: IncomeSummary
+}
+
+export interface IncomeSummary {
+  total: number
+  /** The period before; null when the workbook has no income recorded at all. */
+  previousTotal: number | null
+  count: number
+  /** Totals by who paid (or what for), biggest first. */
+  bySource: { source: string; amount: number }[]
+}
+
+function summarizeIncome(book: Book, period: Period): IncomeSummary {
+  const all = readIncome(book)
+  const inPeriod = (p: Period) => incomeIn(all, p.year, p.kind === 'month' ? p.month : undefined)
+  const now = inPeriod(period)
+  const sources = new Map<string, { source: string; amount: number }>()
+  for (const i of now) {
+    const name = i.source || 'Other'
+    const key = name.toLowerCase()
+    const s = sources.get(key) ?? { source: name, amount: 0 }
+    s.amount = roundMoney(s.amount + i.amount)
+    sources.set(key, s)
+  }
+  const sum = (l: Income[]) => roundMoney(l.reduce((a, i) => a + i.amount, 0))
+  return {
+    total: sum(now),
+    previousTotal: all.length === 0 ? null : sum(inPeriod(previousPeriod(period))),
+    count: now.length,
+    bySource: [...sources.values()].sort((a, b) => b.amount - a.amount),
+  }
 }
 
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -318,6 +350,7 @@ export function summarize(book: Book, period: Period, today = new Date()): Summa
     expenses: summarizeExpenses(book, period, today, true),
     spending: summarizeExpenses(book, period, today, false),
     study: summarizeStudy(book, period, today),
+    income: summarizeIncome(book, period),
   }
 }
 

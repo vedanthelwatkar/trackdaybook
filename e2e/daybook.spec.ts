@@ -743,6 +743,32 @@ test.describe('edit and subscriptions', () => {
     await expect(todayTotal(page, 'expenses')).toHaveText('₹2,500')
   })
 
+  test('extra income: added from the Expenses tab, kept apart from spending, in the Summary', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 8, 20, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    await addExpense(page, '200', 'Food', 'Lunch')
+    await p.getByRole('button', { name: 'Add income' }).click()
+    const form = p.getByRole('form', { name: 'Add income' })
+    await form.getByRole('textbox', { name: 'From / for' }).fill('Logo for Acme')
+    await form.getByRole('textbox', { name: 'Amount' }).fill('15000')
+    await form.getByRole('radio', { name: 'Bank transfer' }).click()
+    await screenshot(page, info.project.name, 'income-form')
+    await form.getByRole('button', { name: 'Add income' }).click()
+    const section = p.getByRole('region', { name: 'Extra income' })
+    await expect(section.getByText('+₹15,000')).toBeVisible()
+    await expect(section.getByText('₹15,000 this month')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹200')
+    const income = (await readSheets(page))['Income']!
+    expect(income[1]).toEqual([expect.any(String), '08/10/2026', 'Logo for Acme', 15000, 'Bank transfer'])
+
+    await openTab(page, 'Summary')
+    const sum = panel(page, 'summary')
+    await expect(sum.getByText('Extra income in Oct 2026')).toBeVisible()
+    await expect(sum.getByText('₹15,000', { exact: true }).first()).toBeVisible()
+    await screenshot(page, info.project.name, 'income-summary')
+  })
+
   test('edit fills the form, Update replaces the entry, Cancel goes back to adding', async ({ page }, info) => {
     await page.clock.install({ time: new Date(2026, 9, 8, 18, 0) })
     await start(page)

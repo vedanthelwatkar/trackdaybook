@@ -98,6 +98,8 @@ One sheet pair per month, created automatically the first time you save in that 
 
 **Deleting.** Each of today's entries has a bin button (tap it, then tap **Delete** to confirm). Deleting takes the amount off its category and `Total` (or the minutes off `Total Duration`) and removes the entry from the JSON, using the same If-Match protection as saving. A deleted autopay leaves `{ "id": "autopay:…", "removed": true }` in `Details` so it isn't added back.
 
+**Income:** a sheet of extra income (freelance payments and the like), added from **Extra income** on the Expenses tab: `ID`, `Date` (dd/mm/yyyy text), `From`, `Amount`, `Received via` (UPI, Bank transfer, Cash, Other). It never changes the Expenses sheets; the Summary shows it per month or year, by who paid.
+
 **Subscriptions:** a sheet listing monthly subscriptions (managed from the Expenses tab, editable in Excel): `ID`, `Name`, `Amount`, `Day` (1–31; past the end of a short month means its last day), `Payment`, `UPI app`, `Starts`. Each is added to that day's Expenses row as a `Subscriptions` entry (`"auto": true`, id `autopay:sub-<ID>:<date>`), catching up on days the app wasn't opened, unless the same name and amount was already entered by hand that day. Deleting a charge leaves a `{ "id", "removed": true }` marker so it isn't added back; removing a subscription stops future charges and keeps past ones.
 
 Editing an entry replaces it in one upload: it comes out of its day (amounts and Details) and the new version goes to the day it now belongs to.

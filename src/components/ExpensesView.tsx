@@ -4,6 +4,7 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { IncomeSection } from './IncomeSection'
 import { OwedSection } from './OwedSection'
 import { SplitField } from './SplitField'
 import { planSplit, type Person, type SplitDraft } from '../lib/split'
@@ -485,6 +486,8 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
       </section>
 
       <OwedSection refreshKey={data} onChanged={retry} onAuthLost={onAuthLost} />
+
+      <IncomeSection onAuthLost={onAuthLost} />
 
       <SubscriptionsSection onChanged={retry} onAuthLost={onAuthLost} />
     </div>

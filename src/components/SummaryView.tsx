@@ -10,6 +10,7 @@ import {
   periodLabel,
   previousPeriod,
   type ExpenseSummary,
+  type IncomeSummary,
   type Period,
   type StudySummary,
   type Summary,
@@ -153,6 +154,7 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
               onToggleSavings={() => setWithSavings((v) => !v)}
               period={shown.period}
               prevLabel={prevLabel}
+              income={shown.income}
             />
           ) : (
             <StudySummaryView s={shown.study} period={shown.period} prevLabel={prevLabel} />
@@ -248,12 +250,13 @@ const averageOf = (buckets: { value: number; future?: boolean }[]) => {
   return past.length ? past.reduce((a, b) => a + b.value, 0) / past.length : 0
 }
 
-function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel }: {
+function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, income }: {
   s: ExpenseSummary
   withSavings: boolean
   onToggleSavings: () => void
   period: Period
   prevLabel: string
+  income: IncomeSummary
 }) {
   const by = period.kind === 'month' ? 'day' : 'month'
   const what = withSavings ? 'Spent and saved' : 'Spent'
@@ -287,6 +290,21 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel }:
         <StatTile label="Biggest day" value={s.biggest ? compactINR(s.biggest.value) : '–'} note={s.biggest?.title.replace(/^\w+, /, '')} />
         <StatTile label="Entries" value={String(s.entries)} note={`${s.activeDays} ${s.activeDays === 1 ? 'day' : 'days'}`} />
       </div>
+
+      {(income.total > 0 || (income.previousTotal ?? 0) > 0) && (
+        <ChartCard
+          title={`Extra income in ${cardPeriod(period)}`}
+          subtitle={<Delta now={income.total} before={income.previousTotal} label={prevLabel} upIsGood />}
+        >
+          <p className="mb-3 font-serif text-[2rem] leading-none tracking-[-0.02em] text-ink tabular">{formatINR(income.total)}</p>
+          {income.bySource.length > 0 && (
+            <BarList
+              rows={income.bySource.map((x) => ({ key: x.source, label: x.source, value: x.amount, color: 'var(--chart-good)' }))}
+              format={formatINR}
+            />
+          )}
+        </ChartCard>
+      )}
 
       <ChartCard
         title={`${what} by ${by}`}
