@@ -1,4 +1,4 @@
-import { dayKey, normaliseDateCell, sheetName, timeOfDay } from '../lib/dates'
+import { dayKey, fromDayKey, normaliseDateCell, sheetName, timeOfDay } from '../lib/dates'
 import { roundMoney } from '../lib/money'
 import { containsId, invalidJsonError, isRecord, notANumberError, readJsonArray, readNumber } from './cells'
 import { GraphError } from './graphClient'
@@ -131,6 +131,16 @@ export interface ExpenseEntry {
   /** Added automatically by a daily autopay (see autopay.ts), not typed in. */
   auto?: boolean
   time: string
+  /** Split with others: what you paid in all. `amount` is that minus what's been paid back. */
+  fullAmount?: number
+  /** The others' shares (your own is fullAmount minus these), and who has paid you back. */
+  split?: SplitShare[]
+}
+
+export interface SplitShare {
+  name: string
+  share: number
+  repaid: boolean
 }
 
 export interface ExpenseSnapshot {
@@ -152,12 +162,58 @@ export interface NewExpense {
   upiApp?: UpiApp
   /** When it was spent; defaults to now. May be an earlier day, even in another month. */
   at?: Date
+  /** Paid for others too: their names (and, when editing, who has already paid back). Split equally. */
+  split?: { name: string; repaid?: boolean }[]
 }
 
 /** "UPI · GPay", "Cash", or '' for entries saved before payment methods existed. */
 export function paymentLabel(e: Pick<ExpenseEntry, 'payment' | 'upiApp'>): string {
   if (!e.payment) return ''
   return e.payment === 'UPI' && e.upiApp ? `UPI · ${e.upiApp}` : e.payment
+}
+
+/** Equal shares of `full` between you and `people` others: each of theirs, rounded down to the paisa (you cover the rest). */
+export function equalShare(full: number, people: number): number {
+  return Math.floor((full * 100) / (people + 1)) / 100
+}
+
+/** Names cleaned up: trimmed, no blanks, no repeats (ignoring case). */
+export function cleanNames<T extends { name: string }>(people: T[]): T[] {
+  const seen = new Set<string>()
+  return people
+    .map((p) => ({ ...p, name: p.name.trim().replace(/\s+/g, ' ') }))
+    .filter((p) => p.name !== '' && !seen.has(p.name.toLowerCase()) && seen.add(p.name.toLowerCase()))
+}
+
+function parseSplit(value: unknown): SplitShare[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const shares = value
+    .filter(isRecord)
+    .filter((x) => typeof x.name === 'string')
+    .map((x) => ({ name: x.name as string, share: typeof x.share === 'number' ? x.share : (readNumber(x.share as string) ?? 0), repaid: x.repaid === true }))
+  return shares.length > 0 ? shares : undefined
+}
+
+/** What's still to come back from the others. */
+export const stillOwed = (split: SplitShare[] | undefined) => roundMoney((split ?? []).filter((p) => !p.repaid).reduce((a, p) => a + p.share, 0))
+
+/** The entry to save for an add or an edit: a split one counts only what hasn't been paid back. */
+function buildEntry(input: NewExpense, at: Date): ExpenseEntry & { id: string; category: Category } {
+  const people = cleanNames(input.split ?? [])
+  const base = {
+    id: input.id,
+    item: input.item.trim(),
+    amount: input.amount,
+    category: input.category,
+    payment: input.payment,
+    ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
+    time: timeOfDay(at),
+  }
+  if (people.length === 0) return base
+  const share = equalShare(input.amount, people.length)
+  const split = people.map((p) => ({ name: p.name, share, repaid: p.repaid === true }))
+  const back = split.filter((p) => p.repaid).reduce((a, p) => a + p.share, 0)
+  return { ...base, amount: roundMoney(input.amount - back), fullAmount: input.amount, split }
 }
 
 /** Turns whatever is in the Details JSON into displayable entries, skipping anything unrecognisable. */
@@ -174,6 +230,7 @@ function toEntries(items: unknown[]): ExpenseEntry[] {
     upiApp: typeof x.upiApp === 'string' ? x.upiApp : undefined,
     auto: x.auto === true ? true : undefined,
     time: typeof x.time === 'string' ? x.time : '',
+    ...(typeof x.fullAmount === 'number' && parseSplit(x.split) ? { fullAmount: x.fullAmount, split: parseSplit(x.split) } : {}),
   }))
 }
 
@@ -241,15 +298,7 @@ export function addExpense(input: NewExpense, now = new Date()): Promise<Expense
   const at = input.at ?? now
   const name = sheetName('Expenses', at)
   const day = dayKey(at)
-  const entry: ExpenseEntry & { id: string; category: Category } = {
-    id: input.id,
-    item: input.item.trim(),
-    amount: input.amount,
-    category: input.category,
-    payment: input.payment,
-    ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
-    time: timeOfDay(at),
-  }
+  const entry = buildEntry(input, at)
 
   // The change is always computed from the workbook as downloaded right now (never from UI state),
   // and re-computed from the newer version if the upload's If-Match check fails.
@@ -348,7 +397,9 @@ const sameEntry = (x: Record<string, unknown>, e: ExpenseEntry) =>
   x.category === e.category &&
   (x.payment ?? undefined) === e.payment &&
   (x.upiApp ?? undefined) === e.upiApp &&
-  x.time === e.time
+  x.time === e.time &&
+  (x.fullAmount ?? undefined) === e.fullAmount &&
+  JSON.stringify(x.split ?? null) === JSON.stringify(e.split ?? null)
 
 /**
  * Replaces an entry with its edited version, in one upload: takes the original out of its day
@@ -364,15 +415,7 @@ export function updateExpense(input: ExpenseUpdate, now = new Date()): Promise<E
   const at = input.at ?? now
   const name = sheetName('Expenses', at)
   const day = dayKey(at)
-  const entry: ExpenseEntry & { id: string; category: Category } = {
-    id: input.id,
-    item: input.item.trim(),
-    amount: input.amount,
-    category: input.category,
-    payment: input.payment,
-    ...(input.payment === 'UPI' && input.upiApp ? { upiApp: input.upiApp } : {}),
-    time: timeOfDay(at),
-  }
+  const entry = buildEntry(input, at)
   const fromName = sheetName('Expenses', input.originalDay)
   const fromDay = dayKey(input.originalDay)
   const sameDay = fromDay === day
@@ -398,6 +441,94 @@ export function updateExpense(input: ExpenseUpdate, now = new Date()): Promise<E
       }
       if (writeEntry(book, at, entry)) changed = true
       return { result: snapshot(book.read(name), day), changed }
+    }),
+  )
+}
+
+/** A split expense with someone still to pay you back, wherever it is in the workbook. */
+export interface OwedSplit {
+  id: string
+  /** "dd/mm/yyyy" */
+  day: string
+  item: string
+  category: string
+  fullAmount: number
+  /** What it counts as now: fullAmount minus what's been paid back. */
+  amount: number
+  split: SplitShare[]
+}
+
+const toOwed = (e: ExpenseEntry, day: string): OwedSplit | null =>
+  e.id && e.split && e.fullAmount !== undefined
+    ? { id: e.id, day, item: e.item || e.category, category: e.category, fullAmount: e.fullAmount, amount: e.amount, split: e.split }
+    : null
+
+/** Every split expense someone hasn't paid back yet, newest first, across all months. */
+export function owedSplits(book: Book): OwedSplit[] {
+  const out: OwedSplit[] = []
+  for (const name of book.sheetNames) {
+    if (!/ - Expenses$/.test(name)) continue
+    const data = book.read(name)
+    const layout = expenseLayout(data)
+    for (const row of data?.rows ?? []) {
+      const day = normaliseDateCell(row[0])
+      if (!day) continue
+      const details = rowDetails(row, layout)
+      if (!details.ok) continue
+      for (const e of toEntries(details.items)) {
+        const owed = toOwed(e, day)
+        if (owed && stillOwed(owed.split) > 0) out.push(owed)
+      }
+    }
+  }
+  const time = (d: string) => fromDayKey(d).getTime()
+  return out.sort((a, b) => time(b.day) - time(a.day))
+}
+
+export async function loadOwed(): Promise<OwedSplit[]> {
+  return owedSplits(await readBook())
+}
+
+/**
+ * Marks one person's share of a split expense as paid back (or not): the share comes off (or goes
+ * back on) the day's category and Total, so your spending is only what was really yours. Setting
+ * it to what it already is changes nothing, so a retry is safe. Returns the expense as it is now.
+ */
+export function setRepaid(input: { id: string; day: string; name: string; repaid: boolean }): Promise<OwedSplit> {
+  const date = fromDayKey(input.day)
+  const name = sheetName('Expenses', date)
+  return serialized(() =>
+    transact((book) => {
+      const data = book.read(name)
+      const found = data && findRow(data, (c) => normaliseDateCell(c) === input.day)
+      const layout = expenseLayout(data)
+      const details = rowDetails(found?.row, layout)
+      if (!details.ok) throw invalidJsonError('Details')
+      const index = details.items.findIndex((x) => isRecord(x) && x.id === input.id && x.removed !== true)
+      const entry = index === -1 ? null : toEntries([details.items[index]])[0]
+      if (!data || !found || !entry?.split || entry.fullAmount === undefined) {
+        throw new GraphError('data', "That expense isn't in Excel any more. Nothing was changed.")
+      }
+      const split = entry.split.map((p) => (p.name === input.name ? { ...p, repaid: input.repaid } : p))
+      const amount = roundMoney(entry.fullAmount - split.filter((p) => p.repaid).reduce((a, p) => a + p.share, 0))
+      const result = toOwed({ ...entry, split, amount }, input.day)!
+      const delta = roundMoney(amount - entry.amount)
+      if (delta === 0 && JSON.stringify(split) === JSON.stringify(entry.split)) return { result, changed: false }
+
+      const values = categoryValues(found.row, layout)
+      const patch: RowPatch = Array(layout.width).fill(null)
+      const i = CATEGORIES.indexOf(entry.category as Category)
+      const col = i === -1 ? null : layout.cat[i]
+      if (col !== null && col !== undefined) {
+        values[i] = Math.max(0, roundMoney(values[i]! + delta))
+        patch[col] = values[i]!
+      }
+      patch[layout.total] = roundMoney(values.reduce((a, b) => a + b, 0))
+      const items = [...details.items]
+      items[index] = { ...(items[index] as Record<string, unknown>), amount, split }
+      patch[layout.details] = JSON.stringify(items)
+      book.writeRow(name, found.rowNumber, patch, found.row)
+      return { result, changed: true }
     }),
   )
 }

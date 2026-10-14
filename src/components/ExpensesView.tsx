@@ -4,6 +4,8 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { OwedSection } from './OwedSection'
+import { SplitField, type Person } from './SplitField'
 import { SubscriptionsSection } from './SubscriptionsSection'
 import { useNow } from '../hooks/useNow'
 import { useViewedDay } from '../hooks/useViewedDay'
@@ -15,11 +17,13 @@ import { describeError } from '../services/graphClient'
 import {
   addExpense,
   CATEGORIES,
+  cleanNames,
   deleteExpense,
   updateExpense,
   type ExpenseEntry,
   PAYMENT_METHODS,
   paymentLabel,
+  stillOwed,
   UPI_APPS,
   type Category,
   type PaymentMethod,
@@ -64,8 +68,16 @@ interface Draft {
   id?: string
   /** Set while an existing entry is being edited: which one, and the date pill to go back to. */
   editing?: { id: string; day: string; auto: boolean; item: string; previousWhen: string }
+  /** Paid for others too (drafts saved before splits existed lack these). */
+  splitOn?: boolean
+  split?: Person[]
+  /** A name typed but not added yet. */
+  splitName?: string
 }
-const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '' }
+const EMPTY: Draft = { amount: '', category: 'Food', item: '', payment: 'UPI', upiApp: 'GPay', when: '', splitOn: false, split: [], splitName: '' }
+
+/** Who the draft is split with, including a name typed but not added yet; empty when it isn't split. */
+const splitPeople = (d: Draft): Person[] => (d.splitOn ? cleanNames([...(d.split ?? []), { name: d.splitName ?? '', repaid: false }]) : [])
 
 /** An entry's payment as one of today's options (older entries used the full card names). */
 function paymentOption(payment: string | undefined, fallback: PaymentMethod): PaymentMethod {
@@ -112,7 +124,10 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
     const time = /^\d{2}:\d{2}$/.test(e.time) ? e.time : '00:00'
     const at = fromLocalInput(`${toLocalInput(view.date).slice(0, 10)}T${time}`) ?? view.date
     setDraft({
-      amount: formatAmountInput(String(e.amount)),
+      amount: formatAmountInput(String(e.fullAmount ?? e.amount)),
+      splitOn: (e.split?.length ?? 0) > 0,
+      split: e.split?.map((p) => ({ name: p.name, repaid: p.repaid })) ?? [],
+      splitName: '',
       category: (CATEGORIES as readonly string[]).includes(e.category) ? (e.category as Category) : 'Other',
       item: e.item,
       payment: paymentOption(e.payment, draft.payment),
@@ -155,6 +170,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
             payment: draft.payment,
             upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
             at: when.picked ?? undefined,
+            split: splitPeople(draft),
           }),
         )
       })
@@ -174,6 +190,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
           payment: draft.payment,
           upiApp: draft.payment === 'UPI' ? draft.upiApp : undefined,
           at: when.picked ?? undefined,
+          split: splitPeople(draft),
         }),
       )
     })
@@ -345,6 +362,14 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
             />
           </div>
 
+          <SplitField
+            on={draft.splitOn === true}
+            people={draft.split ?? []}
+            pending={draft.splitName ?? ''}
+            amount={amount}
+            onChange={(patch) => update(patch)}
+          />
+
           <div>
             <SubmitButton
               state={submit.state}
@@ -400,6 +425,12 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
                     )}
                     <span className="shrink-0 font-mono text-xs tabular">{e.auto ? 'Auto' : e.time}</span>
                   </p>
+                  {e.split && e.fullAmount !== undefined && (
+                    <p className="mt-0.5 truncate text-[13px] text-muted">
+                      Split {e.split.length + 1} ways ·{' '}
+                      {stillOwed(e.split) > 0 ? `${formatINR(stillOwed(e.split))} to get back` : 'all paid back'}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <p className="font-serif text-[22px] tracking-[-0.01em] tabular">{formatINR(Number(e.amount) || 0)}</p>
@@ -430,6 +461,8 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
           </ul>
         )}
       </section>
+
+      <OwedSection refreshKey={data} onChanged={retry} onAuthLost={onAuthLost} />
 
       <SubscriptionsSection onChanged={retry} onAuthLost={onAuthLost} />
     </div>

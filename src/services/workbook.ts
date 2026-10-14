@@ -50,6 +50,11 @@ export class Book {
     return declared
   }
 
+  /** The workbook's sheet names, in tab order. */
+  get sheetNames(): string[] {
+    return [...this.wb.SheetNames]
+  }
+
   /** The sheet's used range as rows, or null if there's no such sheet. */
   read(name: string): SheetData | null {
     const ws = this.wb.Sheets[name]

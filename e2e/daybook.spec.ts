@@ -673,6 +673,43 @@ test.describe('keyboard and accessibility', () => {
 })
 
 test.describe('edit and subscriptions', () => {
+  test('split: paid for four, tick people as they pay back, it comes off your spending', async ({ page }, info) => {
+    await page.clock.install({ time: new Date(2026, 9, 8, 20, 0) })
+    await start(page)
+    const p = panel(page, 'expenses')
+    await fillExpense(page, '4000', 'Food', 'Dinner')
+    await p.getByRole('button', { name: 'Split with others' }).click()
+    const name = p.getByRole('textbox', { name: 'Name of someone you paid for' })
+    for (const n of ['Manoj', 'Chetan']) {
+      await name.fill(n)
+      await name.press('Enter')
+    }
+    await name.fill('Harshada') // typed but not added: still included
+    await expect(p.getByText('4 people · ₹1,000 each · ₹3,000 to get back')).toBeVisible()
+    await screenshot(page, info.project.name, 'split-form')
+    await p.getByRole('button', { name: 'Add expense' }).click()
+    await expect(p.getByRole('button', { name: /Added to Excel/ })).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹4,000')
+    await expect(p.getByText('Split 4 ways · ₹3,000 to get back')).toBeVisible()
+
+    const owed = p.getByRole('region', { name: 'Owed to you' })
+    await expect(owed.getByText('₹3,000 to get back')).toBeVisible()
+    await owed.getByRole('checkbox', { name: /^Chetan paid back/ }).click()
+    await expect(owed.getByRole('checkbox', { name: /^Chetan paid back/ })).toBeChecked()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹3,000')
+    await expect(owed.getByText('₹2,000 to get back')).toBeVisible()
+    await screenshot(page, info.project.name, 'owed')
+
+    const row = (await readSheets(page))['Oct 2026 - Expenses']![1]!
+    expect([row[1], row[11]]).toEqual([3000, 3000])
+    expect(JSON.parse(row[12] as string)[0]).toMatchObject({ amount: 3000, fullAmount: 4000 })
+
+    // Editing keeps who has paid back.
+    await p.getByRole('button', { name: 'Edit Dinner ₹3,000' }).click()
+    await expect(p.getByRole('textbox', { name: 'Amount' })).toHaveValue('4,000')
+    await expect(p.getByRole('list', { name: 'Split with' }).getByRole('listitem')).toHaveCount(3)
+  })
+
   test('edit fills the form, Update replaces the entry, Cancel goes back to adding', async ({ page }, info) => {
     await page.clock.install({ time: new Date(2026, 9, 8, 18, 0) })
     await start(page)
