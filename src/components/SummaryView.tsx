@@ -19,8 +19,9 @@ import { BarList, ChartCard, ColumnChart, Delta, Donut, StatTile, type Segment }
 import { LoadError, Skeleton } from './ui'
 
 /**
- * Each category keeps one chart color everywhere (its slot in the fixed, validated order of eight).
- * Other, the catch-all, takes the neutral "rest" color, which keeps nine categories within eight hues.
+ * Each category keeps one chart color everywhere (its slot in the fixed order). Other, the
+ * catch-all, takes the neutral "rest" color. Health, added last, has a ninth slot; bars and the
+ * legend always carry the category's name, so color is never the only cue.
  */
 const categoryColor = (category: string) => {
   const i = (CATEGORIES as readonly string[]).indexOf(category)
