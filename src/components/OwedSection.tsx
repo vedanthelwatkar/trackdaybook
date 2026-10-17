@@ -97,7 +97,7 @@ export function OwedSection({ refreshKey, onChanged, onAuthLost }: { refreshKey:
                       role="checkbox"
                       aria-checked={p.repaid}
                       aria-busy={busy}
-                      aria-label={`${p.name} paid back ${formatINR(p.share)} for ${o.item}`}
+                      aria-label={`${p.name} paid back ${formatINR(p.share)} for ${o.item}${p.repaid && p.repaidOn ? ` on ${shortDate(p.repaidOn)}` : ''}`}
                       disabled={busy}
                       onClick={() => toggle(o, p.name, !p.repaid)}
                       className="group flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[13px] text-ink transition-[background-color,border-color,color,opacity,transform] duration-200 hover:border-line-strong active:scale-95 disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink aria-checked:text-paper"
@@ -107,6 +107,7 @@ export function OwedSection({ refreshKey, onChanged, onAuthLost }: { refreshKey:
                       </span>
                       {p.name}
                       <span className="tabular">{formatINR(p.share)}</span>
+                      {p.repaid && p.repaidOn && <span className="opacity-70">· {shortDate(p.repaidOn)}</span>}
                     </button>
                   )
                 })}

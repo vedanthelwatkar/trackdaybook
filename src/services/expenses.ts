@@ -142,6 +142,8 @@ export interface SplitShare {
   name: string
   share: number
   repaid: boolean
+  /** "dd/mm/yyyy" they paid you back; set while `repaid`. */
+  repaidOn?: string
 }
 
 export interface ExpenseSnapshot {
@@ -165,7 +167,7 @@ export interface NewExpense {
   at?: Date
   /** Paid for others too: their names (and, when editing, who has already paid back). Split equally
    * unless every one of them has a `share`; yours is then whatever is left of the amount. */
-  split?: { name: string; repaid?: boolean; share?: number }[]
+  split?: { name: string; repaid?: boolean; repaidOn?: string; share?: number }[]
 }
 
 /** "UPI · GPay", "Cash", or '' for entries saved before payment methods existed. */
@@ -192,7 +194,12 @@ function parseSplit(value: unknown): SplitShare[] | undefined {
   const shares = value
     .filter(isRecord)
     .filter((x) => typeof x.name === 'string')
-    .map((x) => ({ name: x.name as string, share: typeof x.share === 'number' ? x.share : (readNumber(x.share as string) ?? 0), repaid: x.repaid === true }))
+    .map((x) => ({
+      name: x.name as string,
+      share: typeof x.share === 'number' ? x.share : (readNumber(x.share as string) ?? 0),
+      repaid: x.repaid === true,
+      ...(x.repaid === true && typeof x.repaidOn === 'string' && normaliseDateCell(x.repaidOn) ? { repaidOn: normaliseDateCell(x.repaidOn)! } : {}),
+    }))
   return shares.length > 0 ? shares : undefined
 }
 
@@ -214,7 +221,12 @@ function buildEntry(input: NewExpense, at: Date): ExpenseEntry & { id: string; c
   if (people.length === 0) return base
   const custom = people.every((p) => typeof p.share === 'number' && p.share > 0)
   const share = equalShare(input.amount, people.length)
-  const split = people.map((p) => ({ name: p.name, share: custom ? roundMoney(p.share!) : share, repaid: p.repaid === true }))
+  const split: SplitShare[] = people.map((p) => ({
+    name: p.name,
+    share: custom ? roundMoney(p.share!) : share,
+    repaid: p.repaid === true,
+    ...(p.repaid === true && p.repaidOn ? { repaidOn: p.repaidOn } : {}),
+  }))
   if (split.reduce((a, p) => a + p.share, 0) > input.amount + 0.001) {
     throw new GraphError('data', 'Their shares add up to more than the amount. Nothing was saved.')
   }
@@ -500,7 +512,7 @@ export async function loadOwed(): Promise<OwedSplit[]> {
  * back on) the day's category and Total, so your spending is only what was really yours. Setting
  * it to what it already is changes nothing, so a retry is safe. Returns the expense as it is now.
  */
-export function setRepaid(input: { id: string; day: string; name: string; repaid: boolean }): Promise<OwedSplit> {
+export function setRepaid(input: { id: string; day: string; name: string; repaid: boolean }, now = new Date()): Promise<OwedSplit> {
   const date = fromDayKey(input.day)
   const name = sheetName('Expenses', date)
   return serialized(() =>
@@ -515,7 +527,11 @@ export function setRepaid(input: { id: string; day: string; name: string; repaid
       if (!data || !found || !entry?.split || entry.fullAmount === undefined) {
         throw new GraphError('data', "That expense isn't in Excel any more. Nothing was changed.")
       }
-      const split = entry.split.map((p) => (p.name === input.name ? { ...p, repaid: input.repaid } : p))
+      // The day they paid you back is kept with the tick (and dropped when it's unticked).
+      const split = entry.split.map((p): SplitShare => {
+        if (p.name !== input.name || p.repaid === input.repaid) return p
+        return input.repaid ? { name: p.name, share: p.share, repaid: true, repaidOn: dayKey(now) } : { name: p.name, share: p.share, repaid: false }
+      })
       const amount = roundMoney(entry.fullAmount - split.filter((p) => p.repaid).reduce((a, p) => a + p.share, 0))
       const result = toOwed({ ...entry, split, amount }, input.day)!
       const delta = roundMoney(amount - entry.amount)

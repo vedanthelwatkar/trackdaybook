@@ -154,7 +154,15 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
       amount: formatAmountInput(String(full)),
       splitOn: (e.split?.length ?? 0) > 0,
       splitEqual: equal,
-      split: e.split?.map((p): Person => ({ name: p.name, repaid: p.repaid, ...(equal ? {} : { share: formatAmountInput(String(p.share)) }) })) ?? [],
+      split:
+        e.split?.map(
+          (p): Person => ({
+            name: p.name,
+            repaid: p.repaid,
+            ...(p.repaidOn ? { repaidOn: p.repaidOn } : {}),
+            ...(equal ? {} : { share: formatAmountInput(String(p.share)) }),
+          }),
+        ) ?? [],
       splitName: '',
       splitMine: '',
       category: (CATEGORIES as readonly string[]).includes(e.category) ? (e.category as Category) : 'Other',

@@ -150,3 +150,25 @@ describe('the split form', () => {
     expect(planSplit(draft({ on: false, people: [p('Manoj')] }), 4000)).toMatchObject({ people: [], issue: null })
   })
 })
+
+describe('paid back on', () => {
+  it('ticking stores the day they paid you back; unticking clears it; editing keeps it', async () => {
+    await addExpense(dinner(), OCT8())
+    const after = await setRepaid({ id: 'd', day: '08/10/2026', name: 'Chetan', repaid: true }, new Date(2026, 9, 12, 9))
+    expect(after.split.find((p) => p.name === 'Chetan')).toMatchObject({ repaid: true, repaidOn: '12/10/2026' })
+    expect(JSON.parse(sheets()[OCT]![1]![DETAILS] as string)[0].split[1]).toEqual({ name: 'Chetan', share: 1000, repaid: true, repaidOn: '12/10/2026' })
+
+    // A second tick on another day doesn't move the date.
+    await setRepaid({ id: 'd', day: '08/10/2026', name: 'Chetan', repaid: true }, new Date(2026, 9, 14))
+    expect((await loadExpenses(OCT8())).entries[0]!.split![1]!.repaidOn).toBe('12/10/2026')
+
+    const s = await updateExpense(
+      { ...dinner({ item: 'Team dinner', split: [{ name: 'Manoj' }, { name: 'Chetan', repaid: true, repaidOn: '12/10/2026' }, { name: 'Harshada' }] }), originalId: 'd', originalDay: OCT8() },
+      OCT8(),
+    )
+    expect(s.entries[0]!.split![1]).toMatchObject({ repaid: true, repaidOn: '12/10/2026' })
+
+    const undone = await setRepaid({ id: 'd', day: '08/10/2026', name: 'Chetan', repaid: false })
+    expect(undone.split[1]).toEqual({ name: 'Chetan', share: 1000, repaid: false })
+  })
+})

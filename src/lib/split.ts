@@ -5,6 +5,8 @@ import { formatINR, parseAmount, roundMoney } from './money'
 export interface Person {
   name: string
   repaid: boolean
+  /** "dd/mm/yyyy" they paid you back, kept through an edit. */
+  repaidOn?: string
   /** Their share as typed, when not split equally. */
   share?: string
 }
@@ -22,7 +24,7 @@ export interface SplitDraft {
 
 export interface SplitPlan {
   /** Who to save it as split with (empty: not split). `share` is set when not split equally. */
-  people: { name: string; repaid: boolean; share?: number }[]
+  people: { name: string; repaid: boolean; repaidOn?: string; share?: number }[]
   /** Why it can't be saved yet, or null. */
   issue: string | null
   /** Your share, when it can be worked out. */
@@ -42,7 +44,7 @@ export function planSplit(d: SplitDraft, amount: number | null): SplitPlan {
 
   if (d.equal) {
     // A name typed but not added yet counts too.
-    const people = cleanNames([...d.people, { name: d.pending, repaid: false }]).map(({ name, repaid }) => ({ name, repaid }))
+    const people = cleanNames([...d.people, { name: d.pending, repaid: false }]).map(({ name, repaid, repaidOn }) => ({ name, repaid, ...(repaidOn ? { repaidOn } : {}) }))
     if (people.length === 0) return none
     const each = amount === null ? null : equalShare(amount, people.length)
     return {
@@ -54,10 +56,10 @@ export function planSplit(d: SplitDraft, amount: number | null): SplitPlan {
     }
   }
 
-  const people = cleanNames(d.people).map((p) => ({ name: p.name, repaid: p.repaid, share: parseAmount(p.share ?? '') }))
+  const people = cleanNames(d.people).map((p) => ({ name: p.name, repaid: p.repaid, repaidOn: p.repaidOn, share: parseAmount(p.share ?? '') }))
   const back = roundMoney(people.filter((p) => !p.repaid).reduce((a, p) => a + (p.share ?? 0), 0))
   const plan = (issue: string | null, mine: number | null): SplitPlan => ({
-    people: people.map((p) => ({ name: p.name, repaid: p.repaid, share: p.share ?? 0 })),
+    people: people.map((p) => ({ name: p.name, repaid: p.repaid, ...(p.repaidOn ? { repaidOn: p.repaidOn } : {}), share: p.share ?? 0 })),
     issue,
     mine,
     each: null,
