@@ -760,12 +760,25 @@ test.describe('edit and subscriptions', () => {
     await expect(section.getByText('₹15,000 this month')).toBeVisible()
     await expect(todayTotal(page, 'expenses')).toHaveText('₹200')
     const income = (await readSheets(page))['Income']!
-    expect(income[1]).toEqual([expect.any(String), '08/10/2026', 'Logo for Acme', 15000, 'Bank transfer'])
+    expect(income[1]!.slice(0, 5)).toEqual([expect.any(String), '08/10/2026', 'Logo for Acme', 15000, 'Bank transfer'])
+
+    // Part of it passed on: only what's kept counts.
+    await section.getByRole('button', { name: 'Deduct from Logo for Acme' }).click()
+    const deduct = section.getByRole('form', { name: 'Deduct from Logo for Acme' })
+    await deduct.getByRole('textbox', { name: 'Sent to' }).fill('Manoj')
+    await deduct.getByRole('textbox', { name: 'Amount sent' }).fill('9000')
+    await expect(deduct.getByText('You keep ₹6,000.')).toBeVisible()
+    await deduct.getByRole('button', { name: 'Deduct' }).click()
+    await expect(section.getByText('+₹6,000')).toBeVisible()
+    await expect(section.getByText('₹9,000 to Manoj')).toBeVisible()
+    await expect(section.getByText('₹6,000 this month')).toBeVisible()
+    await expect(todayTotal(page, 'expenses')).toHaveText('₹200')
+    await screenshot(page, info.project.name, 'income-deducted')
 
     await openTab(page, 'Summary')
     const sum = panel(page, 'summary')
     await expect(sum.getByText('Extra income in Oct 2026')).toBeVisible()
-    await expect(sum.getByText('₹15,000', { exact: true }).first()).toBeVisible()
+    await expect(sum.getByText('kept of ₹15,000 received · ₹9,000 passed on')).toBeVisible()
     await screenshot(page, info.project.name, 'income-summary')
   })
 

@@ -296,7 +296,10 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, i
           title={`Extra income in ${cardPeriod(period)}`}
           subtitle={<Delta now={income.total} before={income.previousTotal} label={prevLabel} upIsGood />}
         >
-          <p className="mb-3 font-serif text-[2rem] leading-none tracking-[-0.02em] text-ink tabular">{formatINR(income.total)}</p>
+          <p className="font-serif text-[2rem] leading-none tracking-[-0.02em] text-ink tabular">{formatINR(income.total)}</p>
+          <p className="mt-1.5 mb-3 text-xs text-muted">
+            {income.deducted > 0 ? `kept of ${formatINR(income.received)} received · ${formatINR(income.deducted)} passed on` : 'received'}
+          </p>
           {income.bySource.length > 0 && (
             <BarList
               rows={income.bySource.map((x) => ({ key: x.source, label: x.source, value: x.amount, color: 'var(--chart-good)' }))}

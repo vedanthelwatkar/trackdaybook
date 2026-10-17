@@ -83,7 +83,11 @@ export interface Summary {
 }
 
 export interface IncomeSummary {
+  /** What was kept: received minus what was passed on. */
   total: number
+  received: number
+  /** Passed on to others out of what was received. */
+  deducted: number
   /** The period before; null when the workbook has no income recorded at all. */
   previousTotal: number | null
   count: number
@@ -100,15 +104,17 @@ function summarizeIncome(book: Book, period: Period): IncomeSummary {
     const name = i.source || 'Other'
     const key = name.toLowerCase()
     const s = sources.get(key) ?? { source: name, amount: 0 }
-    s.amount = roundMoney(s.amount + i.amount)
+    s.amount = roundMoney(s.amount + i.kept)
     sources.set(key, s)
   }
-  const sum = (l: Income[]) => roundMoney(l.reduce((a, i) => a + i.amount, 0))
+  const sum = (l: Income[], of: (i: Income) => number = (i) => i.kept) => roundMoney(l.reduce((a, i) => a + of(i), 0))
   return {
     total: sum(now),
+    received: sum(now, (i) => i.amount),
+    deducted: sum(now, (i) => i.deducted),
     previousTotal: all.length === 0 ? null : sum(inPeriod(previousPeriod(period))),
     count: now.length,
-    bySource: [...sources.values()].sort((a, b) => b.amount - a.amount),
+    bySource: [...sources.values()].filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount),
   }
 }
 
