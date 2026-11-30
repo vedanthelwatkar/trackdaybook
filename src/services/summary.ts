@@ -16,6 +16,7 @@ import {
   type ExpenseLayout,
   type PaymentMethod,
 } from './expenses'
+import { balanceIn, readBalances } from './balance'
 import { incomeIn, readIncome, type Income } from './income'
 import { readBook, type Book } from './workbook'
 
@@ -80,6 +81,39 @@ export interface Summary {
   spending: ExpenseSummary
   study: StudySummary
   income: IncomeSummary
+  money: MoneySummary
+}
+
+/**
+ * One month's money: what you had (the starting balance you typed plus extra income kept), what
+ * left through your entries (spending and savings), and what's left. Once the next month's balance
+ * is typed in, "left" is the bank balance you typed then, and anything you didn't log shows as the
+ * difference; until then it's what you had minus what you logged.
+ */
+export interface MonthMoney {
+  /** "Dec 2026" */
+  month: string
+  /** "December 2026" */
+  title: string
+  /** Starting balance: bank balance + salary as typed. */
+  start: number
+  salary: number
+  extra: number
+  had: number
+  /** Everything logged that month, savings included: it all left the account. */
+  spent: number
+  left: number
+  /** 'actual': the bank balance typed on the last day; 'estimate': had minus logged spending. */
+  leftIs: 'actual' | 'estimate'
+  /** Had − spent − actual left, when positive: money that went without being logged. */
+  unlogged: number
+  /** Days still to come in the month, today included (0 once it's over). */
+  daysLeft: number
+}
+
+export interface MoneySummary {
+  /** Months of the period that have a starting balance, oldest first. */
+  months: MonthMoney[]
 }
 
 export interface IncomeSummary {
@@ -116,6 +150,38 @@ function summarizeIncome(book: Book, period: Period): IncomeSummary {
     count: now.length,
     bySource: [...sources.values()].filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount),
   }
+}
+
+function summarizeMoney(book: Book, period: Period, today: Date): MoneySummary {
+  const balances = readBalances(book)
+  const income = readIncome(book)
+  const t = startOfDay(today)
+  const months: MonthMoney[] = []
+  for (const first of monthsOf(period)) {
+    const b = balanceIn(balances, first)
+    if (!b || first > t) continue
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
+    const extra = roundMoney(incomeIn(income, first.getFullYear(), first.getMonth()).reduce((a, i) => a + i.kept, 0))
+    const had = roundMoney(b.start + extra)
+    const spent = expenseTotal(book, { kind: 'month', year: first.getFullYear(), month: first.getMonth() }, true)
+    // The next month's balance, typed on this month's last day, says what was really left.
+    const next = balanceIn(balances, new Date(first.getFullYear(), first.getMonth() + 1, 1))
+    const left = next ? next.carried : roundMoney(had - spent)
+    months.push({
+      month: b.month,
+      title: periodLabel({ kind: 'month', year: first.getFullYear(), month: first.getMonth() }),
+      start: b.start,
+      salary: b.salary,
+      extra,
+      had,
+      spent,
+      left,
+      leftIs: next ? 'actual' : 'estimate',
+      unlogged: next ? Math.max(0, roundMoney(had - spent - next.carried)) : 0,
+      daysLeft: t > last ? 0 : Math.round((last.getTime() - t.getTime()) / 86_400_000) + 1,
+    })
+  }
+  return { months }
 }
 
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -357,6 +423,7 @@ export function summarize(book: Book, period: Period, today = new Date()): Summa
     spending: summarizeExpenses(book, period, today, false),
     study: summarizeStudy(book, period, today),
     income: summarizeIncome(book, period),
+    money: summarizeMoney(book, period, today),
   }
 }
 

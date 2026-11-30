@@ -4,6 +4,7 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { BalanceSection } from './BalanceSection'
 import { IncomeSection } from './IncomeSection'
 import { OwedSection } from './OwedSection'
 import { SplitField } from './SplitField'
@@ -418,6 +419,8 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
           <AnimatedNumber value={data?.todayTotal ?? 0} format={formatINR} />
         </BigFigure>
       </section>
+
+      <BalanceSection now={now} refreshKey={loadError ?? data?.day} onAuthLost={onAuthLost} />
 
       <section aria-labelledby="expense-activity" className="animate-rise [animation-delay:120ms]">
         <SectionTitle aside={entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : undefined}>

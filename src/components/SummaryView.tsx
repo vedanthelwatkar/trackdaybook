@@ -11,6 +11,8 @@ import {
   previousPeriod,
   type ExpenseSummary,
   type IncomeSummary,
+  type MoneySummary,
+  type MonthMoney,
   type Period,
   type StudySummary,
   type Summary,
@@ -155,6 +157,7 @@ export function SummaryView({ active, onAuthLost }: { active: boolean; onAuthLos
               period={shown.period}
               prevLabel={prevLabel}
               income={shown.income}
+              money={shown.money}
             />
           ) : (
             <StudySummaryView s={shown.study} period={shown.period} prevLabel={prevLabel} />
@@ -250,13 +253,14 @@ const averageOf = (buckets: { value: number; future?: boolean }[]) => {
   return past.length ? past.reduce((a, b) => a + b.value, 0) / past.length : 0
 }
 
-function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, income }: {
+function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, income, money }: {
   s: ExpenseSummary
   withSavings: boolean
   onToggleSavings: () => void
   period: Period
   prevLabel: string
   income: IncomeSummary
+  money: MoneySummary
 }) {
   const by = period.kind === 'month' ? 'day' : 'month'
   const what = withSavings ? 'Spent and saved' : 'Spent'
@@ -284,6 +288,8 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, i
       >
         <SplitBar spent={s.spent} saved={s.saved} />
       </HeroCard>
+
+      <MoneyCard money={money} period={period} />
 
       <div className="grid grid-cols-3 gap-2">
         <StatTile label="Per day" value={compactINR(s.perDay)} note="average" />
@@ -397,6 +403,133 @@ function ExpensesSummary({ s, withSavings, onToggleSavings, period, prevLabel, i
         </p>
       )}
     </>
+  )
+}
+
+const MONEY_COLORS = { spent: 'var(--series-1)', unlogged: 'var(--series-rest)', left: 'var(--chart-good)' }
+
+/** Spent | not logged | left, as one bar out of what you had. Overspent fills it with spending. */
+function MoneyBar({ m, thin = false }: { m: MonthMoney; thin?: boolean }) {
+  const parts = [
+    { key: 'spent', value: m.spent, color: MONEY_COLORS.spent },
+    { key: 'unlogged', value: m.unlogged, color: MONEY_COLORS.unlogged },
+    { key: 'left', value: Math.max(0, m.left), color: MONEY_COLORS.left },
+  ].filter((p) => p.value > 0)
+  const total = parts.reduce((a, p) => a + p.value, 0)
+  return (
+    <div className={`flex ${thin ? 'h-2' : 'h-3'} gap-[2px] overflow-hidden rounded-full bg-[var(--chart-grid)]`} aria-hidden>
+      {parts.map((p) => (
+        <span key={p.key} className="h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-500 ease-out-soft" style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />
+      ))}
+    </div>
+  )
+}
+
+function MoneyLegend({ m }: { m: MonthMoney }) {
+  const items = [
+    { label: 'Spent', value: m.spent, color: MONEY_COLORS.spent },
+    ...(m.unlogged > 0 ? [{ label: 'Not logged', value: m.unlogged, color: MONEY_COLORS.unlogged }] : []),
+    { label: m.leftIs === 'actual' ? 'Left' : 'Can spend', value: m.left, color: MONEY_COLORS.left },
+  ]
+  return (
+    <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+      {items.map((x) => (
+        <div key={x.label} className="flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px]" style={{ background: x.color }} aria-hidden />
+          <dt className="text-muted">{x.label}</dt>
+          <dd className={`font-medium tabular ${x.value < 0 ? 'text-danger' : 'text-ink'}`}>{formatINR(x.value)}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/**
+ * What you had (starting balance + extra income), what you spent, and what's left: for the month,
+ * or month by month for a year. Only months with a starting balance are shown.
+ */
+function MoneyCard({ money, period }: { money: MoneySummary; period: Period }) {
+  if (period.kind === 'month') {
+    const m = money.months[0]
+    if (!m) {
+      return (
+        <p className="animate-rise rounded-2xl border border-dashed border-line-strong px-4 py-3.5 text-sm text-muted">
+          No starting balance for {periodLabel(period)}. Tick <span className="text-ink">Salary credited?</span> on the Expenses tab on the last day of the
+          month to see what you had, spent and have left.
+        </p>
+      )
+    }
+    const running = m.leftIs === 'estimate' && m.daysLeft > 0
+    const leftLabel = m.leftIs === 'actual' ? 'Left at month end' : running ? 'You can still spend' : 'Left, by your entries'
+    return (
+      <ChartCard
+        title={`Money in ${cardPeriod(period)}`}
+        subtitle={m.leftIs === 'actual' ? 'Left is the bank balance you typed on the last day' : 'Left is what you had minus what you logged'}
+      >
+        <p className="text-xs text-muted">{leftLabel}</p>
+        <p className={`mt-1 font-serif text-[2.5rem] leading-none tracking-[-0.02em] tabular ${m.left < 0 ? 'text-danger' : 'text-ink'}`}>{formatINR(m.left)}</p>
+        <p className="mt-1.5 mb-4 text-xs text-muted">
+          of {formatINR(m.had)} you had
+          {running && m.left > 0 ? ` · about ${formatINR(Math.floor(m.left / m.daysLeft))} a day for ${m.daysLeft} ${m.daysLeft === 1 ? 'day' : 'days'}` : ''}
+          {m.left < 0 ? ' · more than you had' : ''}
+        </p>
+        <MoneyBar m={m} />
+        <MoneyLegend m={m} />
+        <dl className="mt-4 divide-y divide-line border-t border-line text-sm">
+          <div className="flex justify-between gap-3 py-2">
+            <dt className="text-muted">Bank balance + salary</dt>
+            <dd className="text-ink tabular">{formatINR(m.start)}</dd>
+          </div>
+          {m.extra > 0 && (
+            <div className="flex justify-between gap-3 py-2">
+              <dt className="text-muted">Extra income</dt>
+              <dd className="text-ink tabular">+{formatINR(m.extra)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-3 py-2 font-medium">
+            <dt className="text-ink-soft">You had</dt>
+            <dd className="text-ink tabular">{formatINR(m.had)}</dd>
+          </div>
+        </dl>
+      </ChartCard>
+    )
+  }
+
+  if (money.months.length === 0) return null
+  const sum = (of: (m: MonthMoney) => number) => money.months.reduce((a, m) => a + of(m), 0)
+  return (
+    <ChartCard
+      title={`Money in ${period.year}`}
+      subtitle={`Had ${formatINR(sum((m) => m.had))} · spent ${formatINR(sum((m) => m.spent))}`}
+      table={{ columns: ['Month', 'Had · Spent · Left'], rows: money.months.map((m) => [m.title, `${formatINR(m.had)} · ${formatINR(m.spent)} · ${formatINR(m.left)}`]) }}
+    >
+      <ul className="space-y-3.5">
+        {money.months.map((m) => (
+          <li key={m.month}>
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
+              <span className="text-ink-soft">{m.title.split(' ')[0]}</span>
+              <span className="shrink-0 tabular">
+                <span className={m.left < 0 ? 'text-danger' : 'text-ink'}>{formatINR(m.left)}</span>
+                <span className="ml-1.5 text-xs text-muted">left of {formatINR(m.had)}</span>
+              </span>
+            </div>
+            <MoneyBar m={m} thin />
+          </li>
+        ))}
+      </ul>
+      <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+        {[
+          ['Spent', MONEY_COLORS.spent],
+          ['Not logged', MONEY_COLORS.unlogged],
+          ['Left', MONEY_COLORS.left],
+        ].map(([label, color]) => (
+          <div key={label} className="flex items-center gap-1.5">
+            <span className="size-2 rounded-[2px]" style={{ background: color }} aria-hidden />
+            <dt className="text-muted">{label}</dt>
+          </div>
+        ))}
+      </dl>
+    </ChartCard>
   )
 }
 
