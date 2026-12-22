@@ -102,6 +102,8 @@ One sheet pair per month, created automatically the first time you save in that 
 
 **Subscriptions:** a sheet listing monthly subscriptions (managed from the Expenses tab, editable in Excel): `ID`, `Name`, `Amount`, `Day` (1–31; past the end of a short month means its last day), `Payment`, `UPI app`, `Starts`. Each is added to that day's Expenses row as a `Subscriptions` entry (`"auto": true`, id `autopay:sub-<ID>:<date>`), catching up on days the app wasn't opened, unless the same name and amount was already entered by hand that day. Deleting a charge leaves a `{ "id", "removed": true }` marker so it isn't added back; removing a subscription stops future charges and keeps past ones.
 
+**Budget:** a sheet with the monthly budget (set and changed under the month's total on the Expenses tab, editable in Excel): `From` (first of a month, dd/mm/yyyy text), `Monthly budget`. A row holds from its month until the next one, so changing it leaves past months as they were; `0` means none. `Savings` and `Subscriptions` don't count towards it.
+
 Editing an entry replaces it in one upload: it comes out of its day (amounts and Details) and the new version goes to the day it now belongs to.
 
 **Study:** one row per day.

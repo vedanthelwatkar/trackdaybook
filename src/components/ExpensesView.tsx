@@ -4,6 +4,7 @@ import { useDayData } from '../hooks/useDayData'
 import { focusAfterSave, hasFinePointer } from '../lib/pointer'
 import { useDelete } from '../hooks/useDelete'
 import { useDraft } from '../hooks/useDraft'
+import { BudgetLine } from './BudgetLine'
 import { IncomeSection } from './IncomeSection'
 import { OwedSection } from './OwedSection'
 import { SplitField } from './SplitField'
@@ -247,6 +248,7 @@ export function ExpensesView({ focusToken, day, onAuthLost }: Props) {
         <MonthTotal status={status} testId="month-total" label={view.monthLabel}>
           <AnimatedNumber value={data?.monthTotal ?? 0} format={formatINR} />
         </MonthTotal>
+        {data && <BudgetLine month={view.date} refreshKey={data} onAuthLost={onAuthLost} />}
         {loadError !== null && !loading && <LoadError message={describeError(loadError)} onRetry={retry} />}
         {data?.detailsInvalid && (
           <ErrorNote message={`${view.possessive} Excel data couldn't be read because the Details cell contains invalid JSON. Fix that cell in Excel. Daybook won't overwrite it.`} />
