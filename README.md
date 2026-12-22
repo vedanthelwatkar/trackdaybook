@@ -34,7 +34,7 @@ npm run dev:mock            # no Microsoft account needed (fake sign-in + fake O
 
 These values are public: they're compiled into the frontend, and none of them are secrets. `.env` is git-ignored.
 
-**Other accounts and new phones.** When the configured file isn't there or the signed-in account isn't allowed to open it (another person's account gets 403), Daybook uses `MyTracker.xlsx` at the top of that account's own OneDrive, and creates it there, empty, if there isn't one. The address that worked is remembered on the device. The built-in autopays (Jar) are only added to the configured file; subscriptions work in any workbook.
+**Other accounts and new phones.** When the configured file isn't there or the signed-in account isn't allowed to open it (another person's account gets 403), Daybook uses `MyTracker.xlsx` at the top of that account's own OneDrive, and creates it there, empty, if there isn't one. The address that worked is remembered on the device. The built-in autopays are only added to the configured file; subscriptions work in any workbook.
 
 ### Finding your drive and item IDs
 
@@ -94,7 +94,7 @@ One sheet pair per month, created automatically the first time you save in that 
 
 **Split expenses.** An expense paid for others too ("Split with others" in the form, names added one by one) is split equally, you included, or, with **Split equally** unticked, by the amount typed for each person (yours is whatever is left unless you type it; the shares must add up to the amount). Its entry keeps `fullAmount` (what you paid) and `split`: `[{ "name": "Manoj", "share": 1000, "repaid": true, "repaidOn": "12/10/2026" }, …]` (the others' shares; yours is the rest). `amount`, and so the category and `Total`, is `fullAmount` minus the shares paid back. **Owed to you** on the Expenses tab lists every split with someone still to pay you back, from any day; ticking a person marks their share repaid, records the day (`repaidOn`, shown next to their name) and takes it off that day's spending (unticking puts it back and clears the day).
 
-**Daily autopay.** `src/services/autopay.ts` lists fixed daily payments (currently Jar: ₹70 a day to Savings via UPI · GPay, from 01/10/2026). Whenever the Expenses tab loads, any day since `firstDay` that doesn't have the entry yet gets it, including days the app wasn't opened, in one upload. Each has the id `autopay:<key>:<dd/mm/yyyy>` and `"auto": true`, so it's never added twice (even from two devices), and a day that already has a matching entry typed by hand is skipped. Edit that list to change the amount or stop it.
+**Daily autopay.** `src/services/autopay.ts` lists fixed daily payments (currently none). Whenever the Expenses tab loads, any day since `firstDay` that doesn't have the entry yet gets it, including days the app wasn't opened, in one upload. Each has the id `autopay:<key>:<dd/mm/yyyy>` and `"auto": true`, so it's never added twice (even from two devices), and a day that already has a matching entry typed by hand is skipped. Edit that list to change the amount or stop it.
 
 **Deleting.** Each of today's entries has a bin button (tap it, then tap **Delete** to confirm). Deleting takes the amount off its category and `Total` (or the minutes off `Total Duration`) and removes the entry from the JSON, using the same If-Match protection as saving. A deleted autopay leaves `{ "id": "autopay:…", "removed": true }` in `Details` so it isn't added back.
 

@@ -25,10 +25,8 @@ export interface Autopay {
   dayOfMonth?: number
 }
 
-let autopays: Autopay[] = [
-  // ₹70 a day into Jar via GPay autopay. 30/09/2026 was entered by hand, so it starts the day after.
-  { key: 'jar', item: 'Jar', amount: 70, category: 'Savings', payment: 'UPI', upiApp: 'GPay', firstDay: new Date(2026, 9, 1) },
-]
+/** Fixed daily payments added on their own. None at the moment; monthly ones are subscriptions. */
+let autopays: Autopay[] = []
 
 /** Replaces the autopay list (mock mode and tests). */
 export function setAutopays(list: Autopay[]) {
